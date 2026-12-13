@@ -17,12 +17,13 @@ The generated backdrop shows threads of light forming soft scene frames. Indigo 
 
 Cards are 300 canvas units wide with 16px corners. Main images use a 150px cover crop and zoom slightly on hover. Text scenes use a three-line preview. Cards lift 4px on hover. An open card has an accent ring and 80% glass. Connected edges gain an animated dash, neighbors stay at full strength, and unrelated cards and edges fade. Closing the scene clears that treatment.
 
-Motion uses `cubic-bezier(.2,.9,.25,1.15)` for the spring and `cubic-bezier(.2,.8,.2,1)` for ease. Inline details expand over 280ms and then the camera focuses. Production details zoom from the card into strong glass with a masked cover. The close icon rotates inside a stationary button. New cards pop, updated cards glow, new connections draw in, and live updates pulse the status dot once.
+Motion uses `cubic-bezier(.2,.9,.25,1.15)` for the spring and `cubic-bezier(.2,.8,.2,1)` for ease. Opening any scene first focuses the camera on its card, then its details zoom from the card into a strong-glass dialog with a masked cover. The close icon rotates inside a stationary button. New cards pop, updated cards glow, new connections draw in, and live updates pulse the status dot once.
 
 ## Interaction rules
 
 - Search opens from the canvas control or Command/Ctrl+K. It selects, opens and focuses a scene, including refocusing an already-open result.
-- React Flow owns outer positioning. Motion animates inner content. Connection measurements update as inline details expand. Connections choose sides by geometry, opposing arrows take distinct routes, and self-loops wrap around the top right.
+- React Flow owns outer positioning. Motion animates inner content. Connections choose sides by geometry, opposing arrows take distinct routes, and self-loops wrap around the top right.
+- A card shows its status once: the chip, then the current development slice name, or the scene notes when there is no plan. Below it, the card shows only the next development action, if there is one. Clicking a card always opens its details in the dialog.
 - Dragging never opens a card or triggers a copy. Text selection and detail scrolling never pan the canvas. Saved positions persist. Live changes preserve the camera.
 - Arrange scenes explicitly lays out connected groups, branches and disconnected cards, then saves the final positions. Fit all scenes is independent. Phone fit uses at least 50% and starts at the first scene when the board is wider.
 - Help and Project Vision are mutually exclusive sheets. Escape closes them and restores focus. The canvas stays mounted. Toasts appear over dialogs and sheets. Older scene records remain expandable under Earlier evidence.

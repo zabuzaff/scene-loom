@@ -102,6 +102,9 @@ test('archived storyboard opens from a collapsed section and stays readable', as
       ).toBeVisible();
       await expect(page.locator('.react-flow__node.draggable')).toHaveCount(0);
       await page.screenshot({ path: 'test-results/archived-scene.png' });
+      // Scenes open in a modal; close it before using the picker.
+      await page.keyboard.press('Escape');
+      await expect(page.locator('.scene-production-dialog')).toHaveCount(0);
       // The active storyboard stays reachable from the archived Baseline.
       await trigger.click();
       await page

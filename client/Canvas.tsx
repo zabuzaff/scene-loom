@@ -111,7 +111,6 @@ function CanvasInner({
 }: Parameters<typeof Canvas>[0]) {
   const [nodes, setNodes] = useState<SceneNode[]>([]),
     [expanded, setExpanded] = useState<string | null>(null),
-    [focusRequest, setFocusRequest] = useState(0),
     [selectedSlice, setSelectedSlice] = useState<{
       sceneId: string;
       sliceId: string;
@@ -254,12 +253,6 @@ function CanvasInner({
     (id: string, sliceId?: string) => {
       const request = ++openRequest.current;
       const nextSlice = sliceId ? { sceneId: id, sliceId } : undefined;
-      if (!flow.getNode(id)?.data.production) {
-        setSelectedSlice(nextSlice);
-        setExpanded(id);
-        setFocusRequest((value) => value + 1);
-        return;
-      }
       setExpanded(null);
       void Promise.resolve(focus([id])).then(() => {
         if (!mounted.current || request !== openRequest.current) return;
@@ -833,11 +826,6 @@ function CanvasInner({
     };
     animation.frame = requestAnimationFrame(step);
   }
-  useEffect(() => {
-    if (!expanded || flow.getNode(expanded)?.data.production) return;
-    const timer = setTimeout(() => focus([expanded]), 340);
-    return () => clearTimeout(timer);
-  }, [expanded, flow, focus, focusRequest]);
   return (
     <div className="canvas-shell">
       <ReactFlow<SceneNode>

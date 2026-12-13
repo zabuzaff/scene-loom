@@ -8,7 +8,13 @@ import {
 import { WaiveChecks } from './DevelopmentDecisions';
 import type { CardData } from './SceneCard';
 
-export function DevelopmentAction({ data }: { data: CardData }) {
+export function DevelopmentAction({
+  data,
+  compact = false,
+}: {
+  data: CardData;
+  compact?: boolean;
+}) {
   const target = data.development;
   if (!target) return null;
   const { next, reviewed } = target;
@@ -20,22 +26,28 @@ export function DevelopmentAction({ data }: { data: CardData }) {
     next.status === 'planned' && !next.latest
       ? 'Copy start development prompt'
       : 'Copy continue development prompt';
+  // The status chip already names the slice state; compact keeps only what
+  // the owner can act on, and the review hint the chip cannot show.
+  if (compact && reviewed && !prerequisite && next.status === 'verified')
+    return null;
   return (
     <section
       className="scene-progress-action scene-asset-action nodrag"
       aria-label="Development next action"
       onClick={(event) => event.stopPropagation()}
     >
-      <p>
-        <strong>
-          {!reviewed
-            ? 'Plan needs review'
-            : prerequisite
-              ? 'Blocked'
-              : developmentLabels[next.status]}
-        </strong>{' '}
-        · {next.name}
-      </p>
+      {(!compact || !reviewed) && (
+        <p>
+          <strong>
+            {!reviewed
+              ? 'Plan needs review'
+              : prerequisite
+                ? 'Blocked'
+                : developmentLabels[next.status]}
+          </strong>{' '}
+          · {next.name}
+        </p>
+      )}
       {!reviewed ? (
         <p>Use Copy review development plan prompt in Project prompts.</p>
       ) : prerequisite && pickup ? (

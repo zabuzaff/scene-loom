@@ -329,11 +329,13 @@ test('real CLI ingestion → canvas → copy prompts → drag + live edit → pe
     await arrival
       .getByRole('button', { name: 'Open Arrival', exact: true })
       .click();
+    // Every scene opens its details in a dialog portalled outside the card.
+    const arrivalDetail = page.getByRole('dialog');
     await expect(
-      arrival.locator('.scene-detail').getByText('Keep the reveal slow.'),
+      arrivalDetail.getByText('Keep the reveal slow.'),
     ).toBeVisible();
 
-    await arrival
+    await arrivalDetail
       .getByRole('button', { name: 'Continue in Rehearsal' })
       .click();
     await expect(page.locator('[data-sonner-toast]')).toContainText(
@@ -345,7 +347,7 @@ test('real CLI ingestion → canvas → copy prompts → drag + live edit → pe
     expect(await page.evaluate(() => navigator.clipboard.readText())).toContain(
       'Stage: Rehearsal draft',
     );
-    await arrival
+    await arrivalDetail
       .getByRole('button', { name: 'Copy edit prompt for Arrival' })
       .click();
     expect(await page.evaluate(() => navigator.clipboard.readText())).toContain(
@@ -354,7 +356,10 @@ test('real CLI ingestion → canvas → copy prompts → drag + live edit → pe
     expect(await page.evaluate(() => navigator.clipboard.readText())).toContain(
       'default to a text-only planning scene',
     );
-    await page.getByRole('button', { name: 'Collapse Arrival' }).click();
+    await arrivalDetail
+      .getByRole('button', { name: 'Close scene details' })
+      .click();
+    await expect(arrivalDetail).toHaveCount(0);
     const image = arrival.locator('.scene-image');
     const box = await image.boundingBox();
     expect(box).not.toBeNull();
@@ -501,52 +506,54 @@ test('real CLI ingestion → canvas → copy prompts → drag + live edit → pe
     ).toBe('none');
     await searchInput.fill('station');
     await searchInput.press('Enter');
+    // Scenes open in a dialog, which hides the canvas from the accessibility
+    // tree, so the card is located by its React Flow node.
+    const station = page.locator('.react-flow__node[data-id="station"]');
+    const stationDetail = page.getByRole('dialog');
     await expect(
-      page.getByRole('article', { name: 'The station', exact: true }),
-    ).toBeVisible();
-    const station = page.getByRole('article', {
-      name: 'The station',
-      exact: true,
-    });
-    await expect(
-      station.getByRole('button', { name: 'Collapse The station' }),
-    ).toHaveAttribute('aria-expanded', 'true');
-    await expect(
-      station.locator('.scene-detail').getByText('Keep the reveal slow.'),
+      stationDetail.getByText('Keep the reveal slow.'),
     ).toBeVisible();
     await expect(searchInput).not.toBeVisible();
-    await expect(
-      page.locator('.react-flow__node[data-id="station"]'),
-    ).toHaveClass(/selected/);
+    await expect(station).toHaveClass(/selected/);
     await page.waitForTimeout(850);
     const searchBounds = await station.boundingBox();
     await expect(page.locator('.react-flow__edge.story-edge-lit')).toHaveCount(
       1,
     );
-    await station.locator('.scene-image').click();
+    await stationDetail
+      .getByRole('button', { name: 'Close scene details' })
+      .click();
+    await expect(stationDetail).toHaveCount(0);
     await expect(page.locator('.react-flow__edge.story-edge-lit')).toHaveCount(
       0,
     );
-    await expect(
-      station.getByRole('button', { name: 'Open The station' }),
-    ).toBeVisible();
     await station.locator('.scene-image').click();
+    await expect(stationDetail).toBeVisible();
     await page.waitForTimeout(850);
     const clickBounds = await station.boundingBox();
     expect(Math.abs(searchBounds!.x - clickBounds!.x)).toBeLessThan(2);
     expect(Math.abs(searchBounds!.y - clickBounds!.y)).toBeLessThan(2);
-    // Search must refocus an already-open card after the user has zoomed out.
+    await stationDetail
+      .getByRole('button', { name: 'Close scene details' })
+      .click();
+    await expect(stationDetail).toHaveCount(0);
+    // Search must refocus the scene after the user has zoomed out.
     await page.getByRole('button', { name: 'Fit all scenes' }).click();
     await page.waitForTimeout(500);
     await page.getByRole('button', { name: 'Find a scene' }).click();
     await searchInput.fill('station');
     await page.getByRole('option', { name: /The station/ }).click();
+    await expect(stationDetail).toBeVisible();
     await page.waitForTimeout(850);
     const refocusedBounds = await station.boundingBox();
     expect(Math.abs(searchBounds!.x - refocusedBounds!.x)).toBeLessThan(2);
     expect(Math.abs(searchBounds!.y - refocusedBounds!.y)).toBeLessThan(2);
-    await page.unroute(stationGates);
     await page.screenshot({ path: 'test-results/search-scene-focus.png' });
+    await stationDetail
+      .getByRole('button', { name: 'Close scene details' })
+      .click();
+    await expect(stationDetail).toHaveCount(0);
+    await page.unroute(stationGates);
     await page.getByRole('button', { name: 'Fit all scenes' }).click();
     await page.screenshot({ path: 'test-results/studio-desktop.png' });
     expect(errors).toEqual([]);

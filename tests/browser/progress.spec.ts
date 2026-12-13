@@ -188,14 +188,21 @@ test('ordinary cards select the reviewed slice and resume a shared checkpoint af
       afterClaimId: null,
       claimId: 'filters-run',
     });
-    await expect(search).toContainText('In development · Saved filters');
+    // The status chip and the slice name share one line on the card.
+    const searchState = search.locator('.scene-state-line');
+    await expect(searchState).toContainText('In development');
+    await expect(searchState).toContainText('Saved filters');
     await confirm
       .getByRole('button', { name: 'Open Search appointments' })
       .click();
+    // Scene details open in a dialog portalled outside the card.
+    const searchDetail = page.getByRole('dialog', {
+      name: 'Search appointments',
+    });
     await expect(
-      search.getByRole('heading', { name: 'Development slices' }),
+      searchDetail.getByRole('heading', { name: 'Development slices' }),
     ).toBeVisible();
-    await search
+    await searchDetail
       .getByRole('button', { name: 'Copy continue development prompt' })
       .click();
     expect(await copied()).toContain('sliceId booking-search');
@@ -236,15 +243,16 @@ test('ordinary cards select the reviewed slice and resume a shared checkpoint af
         files: [{ ...files[0], sha256: 'b'.repeat(64) }],
       },
     });
-    await expect(search).toContainText('Plan needs review');
+    // The open dialog hides the card from the accessibility tree.
+    await expect(searchDetail).toContainText('Plan needs review');
     await expect(
-      search.getByRole('button', { name: 'Copy continue development prompt' }),
+      page.getByRole('button', { name: 'Copy continue development prompt' }),
     ).toHaveCount(0);
-    await search
+    await searchDetail
       .getByText('Search and choose · Planned', { exact: true })
       .click();
-    await expect(search).toContainText('Earlier plan evidence');
-    await expect(search).toContainText('Search component test passed.');
+    await expect(searchDetail).toContainText('Earlier plan evidence');
+    await expect(searchDetail).toContainText('Search component test passed.');
   } finally {
     await clean();
   }

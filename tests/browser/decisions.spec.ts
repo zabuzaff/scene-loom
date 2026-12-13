@@ -174,13 +174,15 @@ test('the owner approves a minor plan edit and records skipped checks in the bro
       .getByRole('button', { name: 'Open Search appointments' })
       .first()
       .click();
-    await card.getByText('Search and choose · Needs verification').click();
-    await card.getByRole('button', { name: 'Skip checks' }).click();
-    await card.getByLabel('Checks being skipped').fill('Phone check');
-    await card.getByLabel('Reason').fill('No phone today');
-    await card.getByRole('button', { name: 'Accept with skips' }).click();
-    await expect(card).toContainText('Accepted with skips');
-    await expect(card).toContainText('Skipped by owner, not passed');
+    // Scene details open in a dialog portalled outside the card.
+    const detail = page.getByRole('dialog', { name: 'Search appointments' });
+    await detail.getByText('Search and choose · Needs verification').click();
+    await detail.getByRole('button', { name: 'Skip checks' }).click();
+    await detail.getByLabel('Checks being skipped').fill('Phone check');
+    await detail.getByLabel('Reason').fill('No phone today');
+    await detail.getByRole('button', { name: 'Accept with skips' }).click();
+    await expect(detail).toContainText('Accepted with skips');
+    await expect(detail).toContainText('Skipped by owner, not passed');
     await page.screenshot({ path: 'test-results/decision-waived.png' });
   } finally {
     await clean();

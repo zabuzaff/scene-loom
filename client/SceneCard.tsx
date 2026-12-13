@@ -6,14 +6,7 @@ import {
   useRef,
   type ReactNode,
 } from 'react';
-import {
-  Handle,
-  Position,
-  useUpdateNodeInternals,
-  type Node,
-  type NodeProps,
-} from '@xyflow/react';
-import { AnimatePresence, motion } from 'motion/react';
+import { Handle, Position, type Node, type NodeProps } from '@xyflow/react';
 import {
   ArrowUpRight,
   PencilLine,
@@ -82,7 +75,6 @@ export const SceneCard = memo(function SceneCard({
   data,
   selected,
 }: NodeProps<SceneNode>) {
-  const update = useUpdateNodeInternals();
   const card = useRef<HTMLElement>(null);
   const disclosure = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -115,7 +107,7 @@ export const SceneCard = memo(function SceneCard({
         <DevelopmentModeControl project={data.modeProject} sceneId={id} />
       )}
       {data.production && <GameResume data={data} />}
-      {data.production && !archived && <DevelopmentAction data={data} />}
+      {!archived && <DevelopmentAction data={data} compact />}
       {!archived && data.modeProject.meshFoundryEnabled && (
         <SceneGatesPanel status={data.gates} />
       )}
@@ -414,8 +406,10 @@ export const SceneCard = memo(function SceneCard({
       </div>
       <div className="scene-state-line">
         <SceneStatusChip scene={data.scene} development={data.development} />
-        {data.scene.notes && (
-          <span title={data.scene.notes}>{data.scene.notes}</span>
+        {(data.development?.next.name ?? data.scene.notes) && (
+          <span title={data.development?.next.name ?? data.scene.notes}>
+            {data.development?.next.name ?? data.scene.notes}
+          </span>
         )}
         {data.recent && (
           <span className="scene-updated">
@@ -423,11 +417,9 @@ export const SceneCard = memo(function SceneCard({
           </span>
         )}
       </div>
-      {!archived && <DevelopmentAction data={data} />}
-      {!archived && (data.production || !data.expanded) && (
-        <SceneActions data={data} />
-      )}
-      {data.production && data.expanded && (
+      {!archived && <DevelopmentAction data={data} compact />}
+      {!archived && <SceneActions data={data} />}
+      {data.expanded && (
         <SceneDialog
           data={data}
           title={title}
@@ -440,22 +432,6 @@ export const SceneCard = memo(function SceneCard({
           {details}
         </SceneDialog>
       )}
-      <AnimatePresence initial={false}>
-        {!data.production && data.expanded && (
-          <motion.div
-            className="scene-detail nodrag nopan nowheel"
-            initial={{ height: 0, opacity: 0 }}
-            animate={{ height: 'auto', opacity: 1 }}
-            exit={{ height: 0, opacity: 0 }}
-            transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
-            onUpdate={() => update(id)}
-            onAnimationComplete={() => update(id)}
-            onClick={(e) => e.stopPropagation()}
-          >
-            {details}
-          </motion.div>
-        )}
-      </AnimatePresence>
     </article>
   );
 });

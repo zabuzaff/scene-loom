@@ -659,14 +659,6 @@ button[data-copied='true']:is(:hover, :focus-visible):not(:disabled) {
   font-size: 13px;
   margin-top: 8px;
 }
-.scene-card[data-open]:has(> .scene-text-block) .scene-text-preview {
-  -webkit-line-clamp: unset;
-}
-.scene-card[data-open]:has(> .scene-text-block)
-  > .scene-detail
-  .scene-description {
-  display: none;
-}
 .scene-heading {
   display: flex;
   align-items: flex-start;

@@ -332,3 +332,5 @@ The canvas camera regression uses a fixed prerequisite response for its geometry
 Rebuilt the studio around the approved glass shell and generated loom backdrop. The rail, picker, command search, scene details, and sheets use the shared glass theme. **Continue in Rehearsal** now carries the single Rehearsal draft action. Repository planning, review, and implementation prompts specify shadcn/ui for web projects and keep games and mobile on their platform or engine UI.
 
 Review fixes: the canvas frame clips instead of hiding overflow, so focusing a control can no longer scroll it and push the status row out of view. Copied buttons turn solid green. An open text scene shows its full description once instead of repeating it below the title.
+
+Every scene now opens its details in the dialog; inline card expansion is gone. A card shows its status once, as the chip plus the current slice name, with only the next development action below it.
