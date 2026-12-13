@@ -146,10 +146,12 @@ test('the owner approves a minor plan edit and records skipped checks in the bro
     });
     await open();
     const actions = async () => {
-      await page.locator('.project-trigger').click();
-      await page
-        .getByRole('button', { name: 'Project actions', exact: true })
-        .click();
+      const trigger = page.getByRole('button', {
+        name: 'Project prompts',
+        exact: true,
+      });
+      if ((await trigger.getAttribute('aria-expanded')) !== 'true')
+        await trigger.click();
     };
     await actions();
     await page

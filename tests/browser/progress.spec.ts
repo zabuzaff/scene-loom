@@ -253,6 +253,7 @@ test('ordinary cards select the reviewed slice and resume a shared checkpoint af
 test('a game scene hands off to Rehearsal and its production details scroll independently', async ({
   page,
 }) => {
+  await page.setViewportSize({ width: 1100, height: 445 });
   const { id, read, open, clean } = await board(page, true);
   try {
     await open();
@@ -265,12 +266,39 @@ test('a game scene hands off to Rehearsal and its production details scroll inde
     await expect(
       modal.getByRole('button', { name: 'Copy in-game scene review prompt' }),
     ).toHaveCount(0);
-    await modal
-      .getByRole('button', { name: 'Copy rehearsal draft prompt' })
-      .click();
+    await modal.getByRole('button', { name: 'Continue in Rehearsal' }).click();
     await expect
       .poll(() => page.evaluate(() => navigator.clipboard.readText()))
       .toContain('Stage: Rehearsal draft');
+    const toast = page
+      .locator('[data-sonner-toast]')
+      .filter({ hasText: 'Continue prompt copied.' });
+    await expect(toast).toBeVisible();
+    await expect(toast).toContainText(
+      'Paste it into your Rehearsal builder chat.',
+    );
+    await expect
+      .poll(() =>
+        toast.evaluate((element) => {
+          const toastElement = element as HTMLElement;
+          const bounds = element.getBoundingClientRect();
+          const x = bounds.left + bounds.width / 2;
+          const y = bounds.top + bounds.height / 2;
+          const dialog = document.querySelector('.scene-production-dialog')!;
+          const modalBounds = dialog.getBoundingClientRect();
+          // Radix blocks pointer interaction outside the dialog. Enable hit
+          // testing on this element momentarily to measure paint order.
+          toastElement.style.pointerEvents = 'auto';
+          const first = document.elementFromPoint(x, y);
+          toastElement.style.removeProperty('pointer-events');
+          return (
+            y < modalBounds.bottom &&
+            y > modalBounds.top &&
+            element.contains(first)
+          );
+        }),
+      )
+      .toBe(true);
     const handoff = await page.evaluate(() => navigator.clipboard.readText());
     expect(JSON.parse(handoff.match(/^Source: (.+)$/m)![1])).toEqual({
       loomProjectId: id,
@@ -418,6 +446,7 @@ test('legacy review and draft remain readable, with a Not live Foundry fallback'
     await expect(
       modal.getByText('gate / prior-revision', { exact: true }),
     ).toBeVisible();
+    await modal.getByText('Earlier evidence', { exact: true }).click();
     await modal.getByText('game review', { exact: true }).click();
     await expect(modal.getByText(/historical-build/)).toBeVisible();
     await modal.getByText('draft', { exact: true }).click();
@@ -461,7 +490,7 @@ test('the Project Vision panel shows the stored design direction read-only', asy
       .getByRole('button', { name: /Project Vision/ })
       .first()
       .click();
-    const panel = page.getByRole('complementary', { name: 'Project Vision' });
+    const panel = page.getByRole('dialog', { name: 'Project Vision' });
     const direction = panel.getByRole('region', { name: 'Design direction' });
     await expect(direction).toContainText('Signal Ledger');
     await expect(direction).toContainText('#ff4f1f accent');

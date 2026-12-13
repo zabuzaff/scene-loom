@@ -162,12 +162,7 @@ Optional direction: `;
 // Read by the service from Mesh Foundry on request. `live: false` means
 // Foundry could not be read and the entries are the last recorded snapshot.
 export type SceneCopyAction =
-  | 'development'
-  | 'continue'
-  | 'edit'
-  | 'resync-status'
-  | 'rehearsal-draft'
-  | 'review-game';
+  'development' | 'continue' | 'edit' | 'resync-status' | 'review-game';
 
 export type WorkflowStatus = {
   live: boolean;
@@ -257,7 +252,13 @@ const designDirectionGuidance = `Before choosing a visual direction, write at le
 
 const gameObservabilityChecklist = `For games and projects with core 3D work, plan for observability from the start so independent reviewers can inspect the running game: a free camera, focus on the current selection, the scene state exported as JSON, a screenshot endpoint or command, and a manifest mapping each animation clip to the action that uses it.`;
 
-const developmentRequirements = `Account for the build requirements that apply to this slice. Use the app's normal startup path and real behavior end to end. Plan how to verify the effective local datastore and provide safe fictional data or test accounts when needed. For frontend work, use a maintained accessible component library themed with project tokens for colour, radius, density and type rather than library defaults. Cover shared layouts and route transitions where applicable. Include browser acceptance checks for the primary flow, relevant viewports, keyboard use, and persistence after reload where relevant.`;
+const frontendUiBase = (
+  theme = ', themed with project tokens for colour, radius, density and type',
+) =>
+  `For frontend work, pick the UI base by project type. Websites, web apps, web systems and browser-based developer tools use shadcn/ui${theme} rather than its defaults. The project keeps its own design direction; shadcn/ui is the component base, not a look. If an existing web repository already uses a different component library, keep it and flag it in the plan; migrate only when I ask. Games and mobile apps never use shadcn/ui: choose the UI approach that fits the engine or platform. Any other frontend uses a maintained accessible component library themed the same way.`;
+
+const developmentRequirements = (frontend = frontendUiBase()) =>
+  `Account for the build requirements that apply to this slice. Use the app's normal startup path and real behavior end to end. Plan how to verify the effective local datastore and provide safe fictional data or test accounts when needed. ${frontend} Cover shared layouts and route transitions where applicable. Include browser acceptance checks for the primary flow, relevant viewports, keyboard use, and persistence after reload where relevant.`;
 
 const repositoryInstructions = {
   plan: `Write the plan in the target repository's Markdown. Read its instructions, working tree and existing code. Map end-to-end slices to exact scene IDs, stable slice IDs and names, prerequisites and order. Record proven behavior, confirmed requirements, assumptions, blockers and observable acceptance checks. Identify the owning project and exact storyboard.
@@ -268,16 +269,16 @@ ${designResearchGuidance}
 
 ${designDirectionGuidance}
 
-Choose maintained, compatible tools after checking current official documentation. Keep the existing stack when suitable. For frontend work choose an accessible component library and apply the design direction through theme tokens for colour, radius, density and type. Scope the work through the normal local app. ${developmentRequirements}
+Choose maintained, compatible tools after checking current official documentation. Keep the existing stack when suitable. Scope the work through the normal local app. ${developmentRequirements(frontendUiBase(' and apply the design direction through theme tokens for colour, radius, density and type'))}
 
 Compute each plan file's SHA-256 and publish development.plan.set with its path, digest and slice mapping. Set plan.repository to the canonical absolute Git common directory (resolve symlinks from git rev-parse --path-format=absolute --git-common-dir). Reuse unchanged mappings and preserve active claims. Return the plan paths and blockers for independent review before implementation.`,
-  review: `Independently review the exact plan and repository without editing. Verify the canonical Git common directory, plan paths and SHA-256 digests, storyboard, slice scope and order, dependencies, sources and acceptance checks. Check that confirmed requirements are supported, assumptions are explicit, and UI direction, permissions, data and failure states are covered where applicable. Apply these checks: ${developmentRequirements}
+  review: `Independently review the exact plan and repository without editing. Verify the canonical Git common directory, plan paths and SHA-256 digests, storyboard, slice scope and order, dependencies, sources and acceptance checks. Check that confirmed requirements are supported, assumptions are explicit, and UI direction, permissions, data and failure states are covered where applicable. Apply these checks: ${developmentRequirements()}
 
 Give a Ready or Needs revision verdict. Cite findings, paths and actual checks. Record it through development.plan.review against the exact observed planRevision when the files match. If they differ, request a fresh plan mapping. For an unmapped plan return the verdict, exact paths and digests for the implementation builder, or ask the planner to map it first.`,
   develop: `Build a working implementation by default through the normal app entry point. Require a Ready verdict for the exact repository and scope. Before editing, match reviewed plan paths and SHA-256 digests against the current files. Stop if scope, plan, findings or digests changed: that needs an owner-approved minor edit or fresh review. Preserve unrelated work and use the plan's stack, design direction and applicable project conventions.
 
 ${storyboardBaselineGuidance}
-${developmentRequirements}
+${developmentRequirements()}
 
 For frontend work check the Impeccable Direction contract and apply the reviewed component theme. Verify the effective local datastore before seeding or exercising writes. Use isolated, realistic fictional records where needed. Run the applicable checks and verify the normal user flow in the app. Report evidence, remaining gaps, startup and sign-in instructions, and scope changes for review. For an unmapped game scene, write verified status only using the documented scene.status.record operation; preserve vision, pins and approvals. Hand evidence to the owner and independent verifier. Commit, push or deploy only on explicit instruction.`,
   resync: `Treat the repository as read-only. Inspect its current working tree, routes, tests and rendered behavior. Match observed behavior to existing scene IDs and preserve creative intent, unrelated notes, connections and positions. Keep planned or partially implemented scenes. For every verified scene, including ones whose scope is unchanged, record one Repository verification block with repository revision, relevant working-tree changes, scope and observed evidence. Mark superseded verification as stale or unverified. Flag affected Rehearsal checklists and Foundry pins.
@@ -358,7 +359,7 @@ Latest saved checkpoint: ${next.latest ? JSON.stringify(next.latest) : 'None.'}
 Current claim: ${next.claimId ?? 'None.'}
 
 Before editing, submit development.start with sceneId ${sceneId}, sliceId ${next.id}, planRevision ${planRevision}, afterClaimId equal to ${JSON.stringify(next.afterClaimId)}, and a new unique claimId. This marks the slice In development. If a claim is already present, confirm with the creator that its agent has stopped before taking over; use replacesClaimId equal to the observed claim. After the claim succeeds, reread to confirm it is still the current claim on the Ready plan, including after replaying a lost response. Do not edit until this check passes. Follow the exact slice scope and acceptance checks in the reviewed plan.
-${developmentRequirements}
+${developmentRequirements()}
 
 When pausing, blocked, or done, publish development.checkpoint for the same planRevision, sliceId and claimId. Record status (in-development for a pause, blocked with the concrete blocker, needs-verification if checks remain, verified only with observed evidence), changed, remaining, resume, and evidence. Include repository paths or commands and observed results. Before writeback, reread the current records and compare the plan files on disk with the reviewed digests again. If the claim, plan mapping, or reviewed files changed, do not submit the old result. If only unrelated content changed, reconcile before continuing. Commit, push or deploy only on explicit instruction. Stay in this chat through fixes, my testing, the checkpoint and the commit I ask for.
 

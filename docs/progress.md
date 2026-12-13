@@ -326,3 +326,9 @@ Opted-in storyboards show per-scene Rehearsal and live Foundry prerequisites. Lo
 Legacy storyboards without per-scene revision history begin tracking a scene when its inputs first change under this version. Unrelated storyboard edits leave the scene's checklist valid. After a Loom restart, an unapproved checklist appears pending if Rehearsal cannot confirm that approval reopened, since Loom's previous live observations are kept in memory.
 
 The canvas camera regression uses a fixed prerequisite response for its geometry comparisons. Live prerequisite reads can finish on either side of the opening animation and give the card different heights at the moment it is fitted. The browser progress scenarios and scene-gate tests cover live status separately.
+
+## 2026-12-13 — Glass studio
+
+Rebuilt the studio around the approved glass shell and generated loom backdrop. The rail, picker, command search, scene details, and sheets use the shared glass theme. **Continue in Rehearsal** now carries the single Rehearsal draft action. Repository planning, review, and implementation prompts specify shadcn/ui for web projects and keep games and mobile on their platform or engine UI.
+
+Review fixes: the canvas frame clips instead of hiding overflow, so focusing a control can no longer scroll it and push the status row out of view. Copied buttons turn solid green. An open text scene shows its full description once instead of repeating it below the title.

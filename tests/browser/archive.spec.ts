@@ -71,11 +71,12 @@ test('archived storyboard opens from a collapsed section and stays readable', as
       await trigger.click();
       const storyboards = page.getByRole('group', { name: 'Storyboards' });
       await expect(storyboards.getByRole('button')).toHaveText(['Cozy office']);
-      await page.getByRole('button', { name: 'Project actions' }).click();
+      await page.keyboard.press('Escape');
+      await page.getByRole('button', { name: 'Project prompts' }).click();
       const mode = page.getByRole('switch', { name: 'Development started' });
       await mode.click();
       await expect(mode).toHaveAttribute('aria-checked', 'true');
-      await page.getByRole('button', { name: 'Projects', exact: true }).click();
+      await trigger.click();
       const archive = page.locator('details.archived-projects');
       await expect(archive).toBeVisible();
       await expect(
@@ -96,7 +97,9 @@ test('archived storyboard opens from a collapsed section and stays readable', as
         }),
       ).toHaveCount(0);
       await page.getByRole('button', { name: 'Open Archived scene' }).click();
-      await expect(page.getByText('Preserve these notes.')).toBeVisible();
+      await expect(
+        page.locator('.scene-detail').getByText('Preserve these notes.'),
+      ).toBeVisible();
       await expect(page.locator('.react-flow__node.draggable')).toHaveCount(0);
       await page.screenshot({ path: 'test-results/archived-scene.png' });
       // The active storyboard stays reachable from the archived Baseline.
@@ -107,7 +110,10 @@ test('archived storyboard opens from a collapsed section and stays readable', as
       await expect(trigger).toContainText('Cozy office');
     } finally {
       await page.close();
-      await app.close();
+      const closing = app.close();
+      // The picker can still be reading a thumbnail after the page closes.
+      app.server.closeAllConnections();
+      await closing;
     }
   } finally {
     await rm(temp, { recursive: true, force: true });

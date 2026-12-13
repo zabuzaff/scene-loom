@@ -85,6 +85,6 @@ Scene Loom uses a local CLI and versioned JSON schemas, not a particular AI prov
 
 ### Scene Rehearsal handoff
 
-Copy **Copy rehearsal draft prompt** or **Continue from here** on a scene and paste it into the Rehearsal builder chat. In Rehearsal, select and finalize the suggestions to send to Mesh Foundry. Use **Copy in-game scene review prompt** after the owner sets **Development started** in Project actions.
+Copy **Continue in Rehearsal** on a scene and paste it into the Rehearsal builder chat. In Rehearsal, select and finalize the suggestions to send to Mesh Foundry. Use **Copy in-game scene review prompt** after the owner sets **Development started** in Project prompts.
 
 Earlier asset suggestions, draft links and reviews remain available as read-only history. On an older storyboard, **Mesh Foundry handoff** controls the live acceptance display for its recorded selections.

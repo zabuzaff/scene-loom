@@ -1,5 +1,6 @@
-import { useEffect, useRef } from 'react';
-import { X, ArrowUpRight } from 'lucide-react';
+import { CopyButton } from '@/components/ui/button';
+import { DialogTitle, GlassClose } from '@/components/ui/dialog';
+import { ArrowUpRight } from 'lucide-react';
 import type { ProjectData } from '../shared/schema';
 const sections = [
   ['summary', 'Summary'],
@@ -73,46 +74,24 @@ function DesignDirectionSection({
 
 export function VisionPanel({
   project,
-  close,
   copy,
 }: {
   project: ProjectData;
-  close: () => void;
-  copy: () => void;
+  copy: () => Promise<boolean>;
 }) {
-  const closeButton = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    const previous = document.activeElement as HTMLElement | null;
-    closeButton.current?.focus();
-    const escape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') close();
-    };
-    document.addEventListener('keydown', escape);
-    return () => {
-      document.removeEventListener('keydown', escape);
-      previous?.focus();
-    };
-  }, [close]);
   const vision = project.vision;
   return (
-    <aside className="help-panel vision-panel" aria-label="Project Vision">
+    <div className="vision-panel">
       <div className="help-heading">
-        <h2>Project Vision</h2>
-        <button
-          ref={closeButton}
-          className="icon-button"
-          aria-label="Close Project Vision"
-          onClick={close}
-        >
-          <X size={18} />
-        </button>
+        <DialogTitle>Project Vision</DialogTitle>
+        <GlassClose aria-label="Close Project Vision" />
       </div>
       <p className="vision-project-name">{project.title}</p>
       {!project.archived && (
-        <button className="primary-button" onClick={copy}>
+        <CopyButton variant="primary" copy={copy}>
           {vision ? 'Copy refine vision prompt' : 'Copy define vision prompt'}
           <ArrowUpRight size={16} />
-        </button>
+        </CopyButton>
       )}
       {project.designDirection && (
         <DesignDirectionSection direction={project.designDirection} />
@@ -202,6 +181,6 @@ export function VisionPanel({
           </section>
         </>
       )}
-    </aside>
+    </div>
   );
 }

@@ -1,3 +1,4 @@
+import { CopyButton } from '@/components/ui/button';
 import type { GateState, SceneGateStatus } from '../shared/scene-gates';
 import {
   developmentLabels,
@@ -36,7 +37,7 @@ export function DevelopmentAction({ data }: { data: CardData }) {
         · {next.name}
       </p>
       {!reviewed ? (
-        <p>Use Copy review development plan prompt in Project actions.</p>
+        <p>Use Copy review development plan prompt in Project prompts.</p>
       ) : prerequisite && pickup ? (
         <>
           <p>Waiting for {prerequisite.name}</p>
@@ -45,8 +46,8 @@ export function DevelopmentAction({ data }: { data: CardData }) {
           </button>
         </>
       ) : next.status !== 'verified' ? (
-        <button
-          onClick={() =>
+        <CopyButton
+          copy={() =>
             data.copy(
               data.scene.id,
               'development',
@@ -56,7 +57,7 @@ export function DevelopmentAction({ data }: { data: CardData }) {
           }
         >
           {action}
-        </button>
+        </CopyButton>
       ) : null}
     </section>
   );
@@ -178,17 +179,11 @@ export function ExternalRevision({
   );
 }
 
-export function SceneStatusResync({ data }: { data: CardData }) {
+export function SceneStatusRecord({ data }: { data: CardData }) {
   const { scene, rehearsalInputRevision } = data;
+  if (!scene.statusReport) return null;
   return (
     <div className="scene-status-resync">
-      <button
-        type="button"
-        className="studio-copy-action nodrag"
-        onClick={() => data.copy(scene.id, 'resync-status')}
-      >
-        Copy scene status resync prompt
-      </button>
       {scene.statusReport && (
         <details>
           <summary>
@@ -244,50 +239,8 @@ export function GameResume({ data }: { data: CardData }) {
         {checkpoint && development?.next.latestIsCurrent && (
           <p>Resume · {checkpoint.checkpoint.resume}</p>
         )}
-        {!data.modeProject.archived && <SceneStatusResync data={data} />}
       </div>
-      <dl className="game-progress">
-        <div>
-          <dt>Implementation</dt>
-          <dd>
-            {slices.length
-              ? `${slices.filter((slice) => slice.status === 'verified').length} of ${slices.length} slices verified${slices.some((slice) => slice.status === 'accepted-with-skips') ? `, ${slices.filter((slice) => slice.status === 'accepted-with-skips').length} accepted with skips` : ''}`
-              : 'No development slices mapped'}
-            {slices.length > 0 && (
-              <StudioProgress
-                label="Implementation"
-                value={
-                  slices.filter((slice) => slice.status === 'verified').length
-                }
-                max={slices.length}
-              />
-            )}
-          </dd>
-        </div>
-      </dl>
     </section>
-  );
-}
-function StudioProgress({
-  label,
-  value,
-  max,
-}: {
-  label: string;
-  value: number;
-  max: number;
-}) {
-  return (
-    <div
-      className="studio-progress-track"
-      role="progressbar"
-      aria-label={label}
-      aria-valuemin={0}
-      aria-valuenow={value}
-      aria-valuemax={max}
-    >
-      <span style={{ width: `${(value / max) * 100}%` }} />
-    </div>
   );
 }
 

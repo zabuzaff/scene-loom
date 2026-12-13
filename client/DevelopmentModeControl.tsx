@@ -1,3 +1,4 @@
+import { Switch } from '@/components/ui/switch';
 import { useEffect, useState } from 'react';
 import type { DevelopmentMode } from '../shared/development-mode';
 import type { ProjectData } from '../shared/schema';
@@ -68,18 +69,14 @@ export function DevelopmentModeControl({
 
   return (
     <div className="development-mode-control">
-      <button
-        className="project-setting"
-        type="button"
-        role="switch"
-        aria-checked={enabled}
-        disabled={!data}
-        aria-disabled={saving || undefined}
-        onClick={() => void toggle()}
+      <Switch
+        checked={enabled}
+        disabled={!data || saving}
+        onCheckedChange={() => void toggle()}
       >
         <span>{label}</span>
         <small aria-hidden="true">{enabled ? 'On' : 'Off'}</small>
-      </button>
+      </Switch>
       {data ? (
         <p>
           {data.effectiveMode === 'strict' ? 'Strict mode' : 'Development mode'}

@@ -84,3 +84,21 @@ test('repository plan keeps design direction and reads live gates', () => {
     /Development planning → independent development plan reviewer/,
   );
 });
+
+test('repository frontend prompts require shadcn/ui for web and exclude games and mobile', () => {
+  for (const action of ['plan', 'review', 'develop'] as const) {
+    const prompt = repositoryPrompt(info, project, action);
+    assert.match(
+      prompt,
+      /Websites, web apps, web systems and browser-based developer tools use shadcn\/ui/,
+    );
+    assert.match(prompt, /Games and mobile apps never use shadcn\/ui/);
+    assert.match(
+      prompt,
+      /If an existing web repository already uses a different component library, keep it/,
+    );
+    assert.equal(prompt.match(/pick the UI base by project type/g)?.length, 1);
+    if (action === 'plan')
+      assert.match(prompt, /apply the design direction through theme tokens/);
+  }
+});

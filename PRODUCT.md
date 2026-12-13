@@ -11,7 +11,7 @@ A personal local studio for seeing, understanding, and evolving software storybo
 3. The agent imports images and submits structured scene and connection updates.
 4. Scene Loom displays the successful update automatically without manual importing or reloading.
 5. Pan, zoom, fit the canvas, drag cards, and open scene details. Positions persist.
-6. Use Edit to revise the exact scene with a Loom agent. Use Continue from here to draft that scene with a Rehearsal builder.
+6. Use Edit to revise the exact scene with a Loom agent. Use Continue in Rehearsal to draft that scene with a Rehearsal builder.
 7. To explore a storyboard revamp separately, create a named copy first.
 
 ## Content and interaction
@@ -26,7 +26,7 @@ A personal local studio for seeing, understanding, and evolving software storybo
 
 ## Approved design and tools
 
-After Hours: graphite, off-white, and pale blue with expressive display typography; creative studio character; animated card opening and interactions. React Flow and Motion approved. Impeccable approved and installed in the owner's Codex skills directory. No reduced-motion support work requested.
+The glass studio uses a narrow rail, a single rounded canvas and translucent surfaces over a drifting loom backdrop. React Flow and Motion approved. Impeccable approved and installed in the owner's Codex skills directory. No reduced-motion support work requested.
 
 ## First-version additions
 

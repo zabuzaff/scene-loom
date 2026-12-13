@@ -5,6 +5,8 @@ import {
   ReactFlowProvider,
   Background,
   BackgroundVariant,
+  MiniMap,
+  useNodesInitialized,
   BaseEdge,
   MarkerType,
   Position,
@@ -16,13 +18,11 @@ import {
 } from '@xyflow/react';
 import {
   Search,
-  X,
   Plus,
   Minus,
   Maximize,
   LayoutGrid,
   LocateFixed,
-  ArrowUpRight,
 } from 'lucide-react';
 import type { SceneGateStatus } from '../shared/scene-gates';
 import type { DevelopmentMode } from '../shared/development-mode';
@@ -39,6 +39,10 @@ import {
   type SceneCopyAction,
   type WorkflowStatus,
 } from './api';
+import { CommandDialog, CommandItem } from '@/components/ui/command';
+import { Button } from '@/components/ui/button';
+import { Tooltip } from '@/components/ui/tooltip';
+import { SceneStatusChip, sceneNumber } from './SceneStatusChip';
 import { SceneCard, type SceneNode } from './SceneCard';
 import { arrangeScenes } from './arrange';
 import { clearPorts, connectionCurve } from './routing';
@@ -68,6 +72,9 @@ function StoryEdge(props: EdgeProps) {
         path={path}
         markerEnd={props.markerEnd}
         style={props.style}
+        pathLength={
+          props.data?.fresh === true && !props.data?.lit ? 1 : undefined
+        }
       />
       {props.label && (
         <foreignObject x={x - 42} y={y - 10} width={84} height={20}>
@@ -109,7 +116,6 @@ function CanvasInner({
       sceneId: string;
       sliceId: string;
     }>(),
-    [search, setSearch] = useState(''),
     [searchOpen, setSearchOpen] = useState(false),
     [zoom, setZoom] = useState(initialViewport?.zoom ?? 1),
     [saving, setSaving] = useState(false),
@@ -117,6 +123,92 @@ function CanvasInner({
     [saveError, setSaveError] = useState(false),
     [workflows, setWorkflows] = useState<Record<string, WorkflowStatus>>({});
   const flow = useReactFlow<SceneNode>();
+  const findTrigger = useRef<HTMLButtonElement>(null);
+  const searchFrom = useRef<HTMLElement | null>(null);
+  const initialFit = useRef(false);
+  const nodesInitialized = useNodesInitialized();
+  const phone = matchMedia('(max-width: 760px)').matches;
+  const fitBoard = useCallback(
+    (duration: number) => {
+      const compact = matchMedia('(max-width: 760px)').matches;
+      const all = flow.getNodes();
+      const first = all[0];
+      if (!first) return;
+      const width = flow.getNodesBounds(all).width;
+      const availableWidth =
+        document.querySelector('.react-flow__pane')?.clientWidth ??
+        window.innerWidth;
+      if (compact && width * 0.5 > availableWidth / 1.18) {
+        return flow.setViewport(
+          {
+            x: 18 - first.position.x * 0.5,
+            y: 85 - first.position.y * 0.5,
+            zoom: 0.5,
+          },
+          { duration },
+        );
+      }
+      return flow.fitView({
+        padding: 0.18,
+        duration,
+        maxZoom: 1,
+        minZoom: compact ? 0.5 : 0.1,
+      });
+    },
+    [flow],
+  );
+  useEffect(() => {
+    if (!phone || !nodesInitialized || initialFit.current) return;
+    initialFit.current = true;
+    if (!initialViewport) void fitBoard(0);
+  }, [fitBoard, initialViewport, nodesInitialized, phone]);
+  useEffect(() => {
+    function openFind(event: KeyboardEvent) {
+      if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 'k')
+        return;
+      if (document.querySelector('.scene-production-dialog')) return;
+      event.preventDefault();
+      searchFrom.current = document.activeElement as HTMLElement | null;
+      setSearchOpen(true);
+    }
+    document.addEventListener('keydown', openFind);
+    return () => document.removeEventListener('keydown', openFind);
+  }, []);
+
+  const revision = useRef<{
+    project: ProjectData;
+    freshScenes: Set<string>;
+    freshEdges: Set<string>;
+  }>({
+    project,
+    freshScenes: new Set(),
+    freshEdges: new Set(),
+  });
+  if (revision.current.project.contentRevision !== project.contentRevision) {
+    const last = revision.current.project;
+    revision.current = {
+      project,
+      freshScenes: new Set(
+        project.scenes
+          .filter(({ id }) => !last.scenes.some((scene) => scene.id === id))
+          .map(({ id }) => id),
+      ),
+      freshEdges: new Set(
+        project.connections
+          .filter(({ id }) => !last.connections.some((edge) => edge.id === id))
+          .map(({ id }) => id),
+      ),
+    };
+  }
+  const { freshScenes, freshEdges } = revision.current;
+  const neighbors = useMemo(() => {
+    const ids = new Set([expanded]);
+    for (const { sourceSceneId, targetSceneId } of project.connections) {
+      if (sourceSceneId === expanded) ids.add(targetSceneId);
+      if (targetSceneId === expanded) ids.add(sourceSceneId);
+    }
+    return ids;
+  }, [expanded, project.connections]);
   const latest = useRef(project);
   latest.current = project;
   const dirty = useRef<Record<string, PointData>>({}),
@@ -152,9 +244,10 @@ function CanvasInner({
           padding: 0.35,
           duration: 450,
           maxZoom: 1,
+          minZoom: phone ? 0.5 : 0.1,
         });
     },
-    [flow],
+    [flow, phone],
   );
   const openRequest = useRef(0);
   const openScene = useCallback(
@@ -267,18 +360,17 @@ function CanvasInner({
       action: SceneCopyAction,
       targetKey?: string,
       sliceId?: string,
-      report = notify,
     ) => {
       const p = latest.current,
         s = p.scenes.find((s) => s.id === id);
-      if (!s) return;
+      if (!s) return false;
       try {
         if (action === 'resync-status') {
           await navigator.clipboard.writeText(sceneStatusPrompt(info, p, s));
-          report(
+          notify(
             'Scene status prompt copied. Paste it into your project agent.',
           );
-          return;
+          return true;
         }
         if (action === 'development') {
           if (p.meshFoundryEnabled) {
@@ -290,11 +382,11 @@ function CanvasInner({
                 `projects/${p.id}/scenes/${sceneId}/gates`,
               ).catch(() => undefined);
               if (!gates || gates.blocked) {
-                report(
+                notify(
                   gates?.message ??
                     'Not live · Could not check scene prerequisites.',
                 );
-                return;
+                return false;
               }
             }
           }
@@ -308,46 +400,43 @@ function CanvasInner({
             target?.next.id !== sliceId ||
             developmentTargetKey(target) !== targetKey
           ) {
-            report(
+            notify(
               'The development action changed. Use the latest card action.',
             );
-            return;
+            return false;
           }
           const prompt = developmentPrompt(info, current, id, sliceId);
           if (prompt) {
             await navigator.clipboard.writeText(prompt);
-            report('Development prompt copied. Paste it into your agent.');
+            notify('Development prompt copied. Paste it into your agent.');
+            return true;
           }
-          return;
+          return false;
         }
-        if (
-          action === 'review-game' ||
-          action === 'rehearsal-draft' ||
-          action === 'continue'
-        ) {
+        if (action === 'review-game' || action === 'continue') {
           const latestProject = await api<ProjectData>(
             `projects/${p.id}`,
           ).catch(() => undefined);
           if (!latestProject) {
-            report('Not live. Could not read the current storyboard.');
-            return;
+            notify('Not live. Could not read the current storyboard.');
+            return false;
           }
           const scene = latestProject.scenes.find((item) => item.id === id);
           if (!scene) {
-            report('This scene is no longer available.');
-            return;
+            notify('This scene is no longer available.');
+            return false;
           }
           if (action === 'review-game') {
             const mode = await api<DevelopmentMode>(
               `projects/${p.id}/development-mode`,
             ).catch(() => undefined);
             if (!mode?.developmentStarted) {
-              report(
+              notify(
                 mode
-                  ? 'Set Development started in Project actions to review the running game.'
+                  ? 'Set Development started in Project prompts to review the running game.'
                   : 'Not live. Could not verify that development started.',
               );
-              return;
+              return false;
             }
           }
           await navigator.clipboard.writeText(
@@ -355,19 +444,19 @@ function CanvasInner({
               ? inGameReviewPrompt(info, latestProject, scene)
               : rehearsalDraftPrompt(info, latestProject, scene),
           );
-          report(
+          notify(
             action === 'review-game'
               ? 'Prompt copied. Paste it into an independent reviewer chat in the game project.'
-              : action === 'continue'
-                ? 'Continue prompt copied. Paste it into your Rehearsal builder chat.'
-                : 'Prompt copied. Paste it into your Rehearsal builder chat.',
+              : 'Continue prompt copied. Paste it into your Rehearsal builder chat.',
           );
-          return;
+          return true;
         }
         await navigator.clipboard.writeText(sceneEditPrompt(info, p, s));
-        report('Edit prompt copied. Paste it into your Loom agent.');
+        notify('Edit prompt copied. Paste it into your Loom agent.');
+        return true;
       } catch {
-        report('Clipboard unavailable. Allow clipboard access and try again.');
+        notify('Clipboard unavailable. Allow clipboard access and try again.');
+        return false;
       }
     },
     [info, notify],
@@ -409,6 +498,8 @@ function CanvasInner({
             number: index + 1,
             expanded: expanded === scene.id,
             recent: recent.includes(scene.id),
+            fresh: freshScenes.has(scene.id),
+            dimmed: !!expanded && !neighbors.has(scene.id),
             toggle,
             production: game || !!scene.rehearsalEvents?.length,
             development,
@@ -429,6 +520,8 @@ function CanvasInner({
     expanded,
     selectedSlice,
     recent,
+    freshScenes,
+    neighbors,
     toggle,
     copy,
     workflows,
@@ -521,8 +614,12 @@ function CanvasInner({
         c.sourceSceneId,
         c.targetSceneId,
       );
+      const lit = c.sourceSceneId === expanded || c.targetSceneId === expanded;
+      const fresh = freshEdges.has(c.id);
       return {
         id: c.id,
+        className: lit ? 'story-edge-lit' : expanded ? 'story-edge-dimmed' : '',
+        data: { fresh, lit },
         source: c.sourceSceneId,
         target: c.targetSceneId,
         sourceHandle,
@@ -533,12 +630,15 @@ function CanvasInner({
           type: MarkerType.ArrowClosed,
           width: 17,
           height: 17,
-          color: '#929baa',
+          color: lit ? '#abbcff' : 'rgba(255,255,255,0.32)',
         },
-        style: { stroke: 'var(--edge)', strokeWidth: 1.5 },
+        style: {
+          stroke: lit ? 'var(--accent)' : 'var(--wire)',
+          strokeWidth: lit ? 2.2 : 1.6,
+        },
       };
     });
-  }, [routingNodes, project.connections]);
+  }, [routingNodes, project.connections, expanded, freshEdges]);
   const persist = useCallback(async () => {
     if (sending.current || !Object.keys(dirty.current).length) return;
     sending.current = true;
@@ -662,8 +762,8 @@ function CanvasInner({
   useEffect(() => {
     if (!fitAfterArrange.current) return;
     fitAfterArrange.current = false;
-    void flow.fitView({ padding: 0.18, duration: 450, maxZoom: 1 });
-  }, [nodes, flow]);
+    void fitBoard(450);
+  }, [nodes, fitBoard]);
   function arrange() {
     if (
       nodes.length < 2 ||
@@ -738,9 +838,6 @@ function CanvasInner({
     const timer = setTimeout(() => focus([expanded]), 340);
     return () => clearTimeout(timer);
   }, [expanded, flow, focus, focusRequest]);
-  const results = project.scenes.filter((s) =>
-    s.title.toLocaleLowerCase().includes(search.toLocaleLowerCase()),
-  );
   return (
     <div className="canvas-shell">
       <ReactFlow<SceneNode>
@@ -767,7 +864,7 @@ function CanvasInner({
         deleteKeyCode={null}
         minZoom={0.1}
         maxZoom={2}
-        fitView={!initialViewport}
+        fitView={!initialViewport && !phone}
         fitViewOptions={{ padding: 0.18, maxZoom: 0.85 }}
         defaultViewport={initialViewport ?? undefined}
         onMoveEnd={(_, v) => {
@@ -782,92 +879,92 @@ function CanvasInner({
       >
         <Background
           variant={BackgroundVariant.Dots}
-          gap={28}
-          size={1}
-          color="#303640"
+          gap={32}
+          size={1.5}
+          color="rgba(255,255,255,0.09)"
+        />
+        <MiniMap
+          className="studio-minimap"
+          position="bottom-left"
+          style={{ width: 190, height: 116 }}
+          onClick={(_, position) => {
+            void flow.setCenter(position.x, position.y, {
+              zoom: flow.getZoom(),
+              duration: 300,
+            });
+          }}
+          pannable
+          zoomable
+          ariaLabel="Story canvas minimap"
+          bgColor="transparent"
+          maskColor="rgba(14,15,24,0.42)"
+          maskStrokeColor="#abbcff"
+          maskStrokeWidth={2}
+          nodeColor="rgba(247,246,243,0.4)"
+          nodeBorderRadius={4}
         />
       </ReactFlow>
-      <div className="canvas-caption">
-        <span className="canvas-caption-title">Story canvas</span>
-        <span>
-          {project.scenes.length} scenes <span className="small-dot" />{' '}
-          {project.connections.length} connections
-        </span>
-      </div>
       <div className="canvas-tools">
-        <button
+        <Button
+          ref={findTrigger}
           className="tool-button"
           aria-label="Find a scene"
-          onClick={() => setSearchOpen((v) => !v)}
+          onClick={(event) => {
+            searchFrom.current = event.currentTarget;
+            setSearchOpen(true);
+          }}
         >
           <Search size={17} />
           <span>Find a scene</span>
-        </button>
+          <kbd>⌘K</kbd>
+        </Button>
         {recent.length > 0 && (
-          <button
+          <Button
             className="tool-button recent-focus"
+            aria-label="Show updates"
             onClick={() => focus(recent)}
           >
-            <LocateFixed size={16} /> Show updates
-          </button>
+            <LocateFixed size={16} />
+            <span>Show updates</span>
+          </Button>
         )}
       </div>
-      {searchOpen && (
-        <div className="scene-search">
-          <div className="search-input">
-            <Search size={16} />
-            <input
-              autoFocus
-              placeholder="Search scene titles…"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Escape') setSearchOpen(false);
+      <CommandDialog
+        open={searchOpen}
+        onOpenChange={setSearchOpen}
+        onCloseAutoFocus={() => {
+          if (searchFrom.current?.isConnected) searchFrom.current.focus();
+          else findTrigger.current?.focus();
+        }}
+      >
+        {project.scenes.map((scene, index) => {
+          const { number, title } = sceneNumber(scene.title, index + 1);
+          return (
+            <CommandItem
+              key={scene.id}
+              value={`${number} ${title} ${scene.id}`}
+              onSelect={() => {
+                setSearchOpen(false);
+                setNodes((old) =>
+                  old.map((node) => ({
+                    ...node,
+                    selected: node.id === scene.id,
+                  })),
+                );
+                openScene(scene.id);
               }}
-            />
-            <button
-              className="icon-button"
-              aria-label="Close scene search"
-              onClick={() => setSearchOpen(false)}
             >
-              <X size={16} />
-            </button>
-          </div>
-          <div className="search-results">
-            {results.length ? (
-              results.map((s) => (
-                <button
-                  key={s.id}
-                  onClick={() => {
-                    openScene(s.id);
-                    setNodes((old) =>
-                      old.map((node) => ({
-                        ...node,
-                        selected: node.id === s.id,
-                      })),
-                    );
-                    setSearchOpen(false);
-                  }}
-                >
-                  {s.title}
-                  <ArrowUpRight size={14} />
-                </button>
-              ))
-            ) : (
-              <p>No scenes match that title.</p>
-            )}
-          </div>
-        </div>
-      )}
+              <span className="scene-number">{number}</span>
+              <span>{title}</span>
+              <SceneStatusChip
+                scene={scene}
+                development={sceneDevelopment(project.development, scene.id)}
+              />
+            </CommandItem>
+          );
+        })}
+      </CommandDialog>
       <div className="canvas-bottom">
-        <span className="canvas-hint">
-          {!project.archived && (
-            <>
-              Drag to arrange <span />
-            </>
-          )}{' '}
-          Scroll to zoom
-        </span>
         <div className="zoom-tools">
           <button
             className="icon-button"
@@ -886,22 +983,22 @@ function CanvasInner({
           </button>
           <i />
           {!project.archived && (
-            <button
-              className="icon-button"
-              aria-label="Arrange scenes"
-              title="Arrange scenes by their connections"
-              disabled={nodes.length < 2 || arranging || saving || saveError}
-              onClick={arrange}
-            >
-              <LayoutGrid size={16} />
-            </button>
+            <Tooltip label="Arrange scenes by their connections" side="top">
+              <button
+                className="icon-button"
+                aria-label="Arrange scenes"
+                title="Arrange scenes by their connections"
+                disabled={nodes.length < 2 || arranging || saving || saveError}
+                onClick={arrange}
+              >
+                <LayoutGrid size={16} />
+              </button>
+            </Tooltip>
           )}
           <button
             className="icon-button"
             aria-label="Fit all scenes"
-            onClick={() =>
-              void flow.fitView({ padding: 0.18, duration: 450, maxZoom: 1 })
-            }
+            onClick={() => void fitBoard(450)}
           >
             <Maximize size={16} />
           </button>

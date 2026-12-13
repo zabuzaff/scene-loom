@@ -99,7 +99,10 @@ test('real CLI ingestion → canvas → copy prompts → drag + live edit → pe
       name: 'The station',
       exact: true,
     });
-    await expect(planningScene.getByText('02 · Text scene')).toBeVisible();
+    await expect(
+      planningScene.getByText('Text scene', { exact: true }),
+    ).toBeVisible();
+    await expect(planningScene.locator('.scene-number')).toHaveText('02');
     await expect(
       planningScene.getByText('The player discovers a quiet coastal station.'),
     ).toBeVisible();
@@ -112,10 +115,10 @@ test('real CLI ingestion → canvas → copy prompts → drag + live edit → pe
       name: 'Copy asset-generation prompt for Arrival',
     });
     const picker = page.locator('.project-trigger');
-    const actions = page.getByRole('button', { name: 'Project actions' });
+    const actions = page.getByRole('button', { name: 'Project prompts' });
     async function openProjectActions() {
-      await picker.click();
-      await actions.click();
+      if ((await actions.getAttribute('aria-expanded')) !== 'true')
+        await actions.click();
     }
     const meshSetting = page.getByRole('switch', {
       name: 'Mesh Foundry handoff',
@@ -173,7 +176,6 @@ test('real CLI ingestion → canvas → copy prompts → drag + live edit → pe
     await page.screenshot({
       path: 'test-results/mesh-foundry-project-setting.png',
     });
-    await picker.click();
     await page.reload();
     await expect(handoffButton).toHaveCount(0);
     await expect(
@@ -204,7 +206,7 @@ test('real CLI ingestion → canvas → copy prompts → drag + live edit → pe
     );
     await openProjectActions();
     await expect(meshSetting).not.toBeChecked();
-    await page.getByRole('button', { name: 'Projects', exact: true }).click();
+    await page.locator('.project-trigger').click();
     await page.getByRole('button', { name: `${title} 2 scenes` }).click();
     await expect(handoffButton).toHaveCount(0);
     await openProjectActions();
@@ -213,7 +215,7 @@ test('real CLI ingestion → canvas → copy prompts → drag + live edit → pe
     await expect(handoffButton).toHaveCount(0);
     await meshSetting.click();
     await expect(meshSetting).toBeChecked();
-    await picker.click();
+    await page.keyboard.press('Escape');
 
     // A long library must scroll independently of its search and footer.
     const viewport = page.viewportSize()!;
@@ -279,11 +281,6 @@ test('real CLI ingestion → canvas → copy prompts → drag + live edit → pe
       page.getByRole('button', { name: 'Copy new project starter prompt' }),
     ).toBeFocused();
     await page.keyboard.press('Tab');
-    await expect(actions).toBeFocused();
-    await page.keyboard.press('Tab');
-    await expect(
-      page.getByRole('button', { name: 'Project Vision' }),
-    ).toBeFocused();
     await expect(search).toHaveCount(0);
     await picker.click();
     await search.fill('  menu FIXTURE 24 ');
@@ -298,7 +295,7 @@ test('real CLI ingestion → canvas → copy prompts → drag + live edit → pe
     await page.setViewportSize({ width: 390, height: 720 });
     await picker.click();
     await expect(search).toHaveValue('');
-    const switcher = page.getByRole('region', { name: 'Switch project' });
+    const switcher = page.getByRole('dialog', { name: 'Switch project' });
     await expect(switcher).toHaveCSS('opacity', '1');
     const panel = await switcher.boundingBox();
     expect(panel!.x).toBeGreaterThanOrEqual(0);
@@ -332,10 +329,14 @@ test('real CLI ingestion → canvas → copy prompts → drag + live edit → pe
     await arrival
       .getByRole('button', { name: 'Open Arrival', exact: true })
       .click();
-    await expect(arrival.getByText('Keep the reveal slow.')).toBeVisible();
+    await expect(
+      arrival.locator('.scene-detail').getByText('Keep the reveal slow.'),
+    ).toBeVisible();
 
-    await arrival.getByRole('button', { name: 'Continue from here' }).click();
-    await expect(page.getByRole('status')).toContainText(
+    await arrival
+      .getByRole('button', { name: 'Continue in Rehearsal' })
+      .click();
+    await expect(page.locator('[data-sonner-toast]')).toContainText(
       'Continue prompt copied',
     );
     expect(await page.evaluate(() => navigator.clipboard.readText())).toContain(
@@ -397,7 +398,7 @@ test('real CLI ingestion → canvas → copy prompts → drag + live edit → pe
       page
         .getByRole('article', { name: '1 — Arrival revised', exact: true })
         .locator('.scene-number'),
-    ).toHaveCount(0);
+    ).toHaveText('1');
     await expect(
       planningScene.getByRole('img', { name: 'The station' }),
     ).toBeVisible();
@@ -490,7 +491,7 @@ test('real CLI ingestion → canvas → copy prompts → drag + live edit → pe
         },
       }),
     );
-    await page.getByRole('button', { name: 'Find a scene' }).click();
+    await page.keyboard.press('Meta+k');
     const searchInput = page.getByPlaceholder('Search scene titles…');
     await expect(searchInput).toBeFocused();
     expect(
@@ -499,9 +500,7 @@ test('real CLI ingestion → canvas → copy prompts → drag + live edit → pe
       ),
     ).toBe('none');
     await searchInput.fill('station');
-    await page
-      .getByRole('button', { name: 'The station', exact: true })
-      .click();
+    await searchInput.press('Enter');
     await expect(
       page.getByRole('article', { name: 'The station', exact: true }),
     ).toBeVisible();
@@ -512,14 +511,22 @@ test('real CLI ingestion → canvas → copy prompts → drag + live edit → pe
     await expect(
       station.getByRole('button', { name: 'Collapse The station' }),
     ).toHaveAttribute('aria-expanded', 'true');
-    await expect(station.getByText('Keep the reveal slow.')).toBeVisible();
+    await expect(
+      station.locator('.scene-detail').getByText('Keep the reveal slow.'),
+    ).toBeVisible();
     await expect(searchInput).not.toBeVisible();
     await expect(
       page.locator('.react-flow__node[data-id="station"]'),
     ).toHaveClass(/selected/);
     await page.waitForTimeout(850);
     const searchBounds = await station.boundingBox();
+    await expect(page.locator('.react-flow__edge.story-edge-lit')).toHaveCount(
+      1,
+    );
     await station.locator('.scene-image').click();
+    await expect(page.locator('.react-flow__edge.story-edge-lit')).toHaveCount(
+      0,
+    );
     await expect(
       station.getByRole('button', { name: 'Open The station' }),
     ).toBeVisible();
@@ -533,9 +540,7 @@ test('real CLI ingestion → canvas → copy prompts → drag + live edit → pe
     await page.waitForTimeout(500);
     await page.getByRole('button', { name: 'Find a scene' }).click();
     await searchInput.fill('station');
-    await page
-      .getByRole('button', { name: 'The station', exact: true })
-      .click();
+    await page.getByRole('option', { name: /The station/ }).click();
     await page.waitForTimeout(850);
     const refocusedBounds = await station.boundingBox();
     expect(Math.abs(searchBounds!.x - refocusedBounds!.x)).toBeLessThan(2);
@@ -1004,10 +1009,9 @@ test('viewer reconnects after a real service restart with owned images and saved
       'Reconnecting',
     );
     await start();
-    await expect(page.locator('.connection-status')).toContainText(
-      'Local studio',
-      { timeout: 15000 },
-    );
+    await expect(page.locator('.connection-status')).toContainText('Live', {
+      timeout: 15000,
+    });
     const card = page.getByRole('article', {
       name: 'Persistent scene',
       exact: true,
@@ -1024,7 +1028,7 @@ test('viewer reconnects after a real service restart with owned images and saved
       await readFile(join(root, 'projects/restart/project.json'), 'utf8'),
     );
     expect(latest.positions).toEqual(arranged.positions);
-    await card.getByRole('button', { name: 'Continue from here' }).click();
+    await card.getByRole('button', { name: 'Continue in Rehearsal' }).click();
     await expect
       .poll(() => page.evaluate(() => navigator.clipboard.readText()))
       .toContain(root);
@@ -1095,7 +1099,7 @@ test('an unreadable selected project falls back to healthy projects and reports 
       id,
     );
     await page.goto('/');
-    await expect(page.getByRole('status')).toContainText(
+    await expect(page.locator('.error-banner')).toContainText(
       `${id}: needs recovery`,
     );
     await page.locator('.project-trigger').click();
@@ -1152,7 +1156,7 @@ test('project vision onboarding, safe prompt targets, live refinement and respon
       exact: true,
     });
     await trigger.click();
-    const panel = page.getByRole('complementary', { name: 'Project Vision' });
+    const panel = page.getByRole('dialog', { name: 'Project Vision' });
     await expect(
       panel.getByText('No vision yet.', { exact: false }),
     ).toBeVisible();
@@ -1273,6 +1277,7 @@ test('project vision onboarding, safe prompt targets, live refinement and respon
       ),
     ).toBe(true);
     await page.getByRole('button', { name: 'Close Project Vision' }).click();
+    await page.setViewportSize({ width: 900, height: 700 });
     await page.reload();
     await trigger.click();
     await expect(
@@ -1353,9 +1358,8 @@ test('named storyboard copy switches and hands Rehearsal the exact CLI scene', a
     await page.goto('/');
     const trigger = page.locator('.project-trigger');
     await expect(trigger).toContainText('Baseline');
-    await trigger.click();
     await page
-      .getByRole('button', { name: 'Project actions', exact: true })
+      .getByRole('button', { name: 'Project prompts', exact: true })
       .click();
     const foundryHandoff = page.getByRole('switch', {
       name: 'Mesh Foundry handoff',
@@ -1363,7 +1367,7 @@ test('named storyboard copy switches and hands Rehearsal the exact CLI scene', a
     await foundryHandoff.click();
     await expect(foundryHandoff).toHaveAttribute('aria-checked', 'true');
     const baseline = cli(['project', 'read', id]);
-    await page.getByRole('button', { name: 'Projects', exact: true }).click();
+    await page.locator('.project-trigger').click();
     const name = page.getByRole('textbox', { name: 'New storyboard name' });
     await name.fill('3D Research Office');
     await expect(page.locator('#project-switcher')).toHaveCSS('opacity', '1');
@@ -1411,7 +1415,7 @@ test('named storyboard copy switches and hands Rehearsal the exact CLI scene', a
       }),
     ).toHaveCount(0);
     const copyPrompt = page.getByRole('button', {
-      name: 'Copy rehearsal draft prompt',
+      name: 'Continue in Rehearsal',
     });
     await copyPrompt.click();
     await expect
@@ -1560,10 +1564,7 @@ test('the browser owner can change project mode and keep one scene strict', asyn
     }, id);
     await page.reload();
     await page
-      .getByRole('button', { name: 'Development mode fixture Baseline' })
-      .click();
-    await page
-      .getByRole('button', { name: 'Project actions', exact: true })
+      .getByRole('button', { name: 'Project prompts', exact: true })
       .click();
     const development = page.getByRole('switch', {
       name: 'Development started',
@@ -1606,4 +1607,30 @@ test('the browser owner can change project mode and keep one scene strict', asyn
       force: true,
     });
   }
+});
+
+test('navigation toggles, persists and is inert when hidden', async ({
+  page,
+}) => {
+  await page.goto('/');
+  const rail = page.locator('#studio-rail');
+  const mark = page.getByRole('button', { name: 'Hide navigation' });
+  await expect(mark).toHaveAttribute('aria-expanded', 'true');
+  await mark.click();
+  await expect(rail).toHaveAttribute('inert', '');
+  await expect(page.getByRole('button', { name: 'Story canvas' })).toHaveCount(
+    0,
+  );
+  await expect(page.locator('.studio-canvas')).toHaveCSS('left', '8px');
+  await page.reload();
+  const show = page.getByRole('button', { name: 'Show navigation' });
+  await expect(show).toHaveAttribute('aria-expanded', 'false');
+  await show.click();
+  await expect(rail).not.toHaveAttribute('inert');
+  await expect(
+    page.getByRole('button', { name: 'Story canvas' }),
+  ).toBeVisible();
+  await expect(page.locator('.studio-canvas')).toHaveCSS('left', '60px');
+  await page.reload();
+  await expect(mark).toBeVisible();
 });

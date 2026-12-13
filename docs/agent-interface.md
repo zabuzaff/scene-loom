@@ -219,7 +219,7 @@ Projects with a new frontend surface can carry an optional project-level `design
 
 ## Mesh Foundry handoff
 
-**Copy rehearsal draft prompt** and **Continue from here** hand the exact scene to Rehearsal. The prompt carries the scene and a source tuple with `loomProjectId`, `storyboardId`, `sceneId` and `loomContentRevision`. Rehearsal checks the current Loom identity and revision, proposes tickable items and lets the owner finalize the checklist. Foundry receives requests tied to that finalized revision and digest.
+**Continue in Rehearsal** hands the exact scene to Rehearsal. The prompt carries the scene and a source tuple with `loomProjectId`, `storyboardId`, `sceneId` and `loomContentRevision`. Rehearsal checks the current Loom identity and revision, proposes tickable items and lets the owner finalize the checklist. Foundry receives requests tied to that finalized revision and digest.
 
 ## Storyboard image fidelity
 
@@ -231,7 +231,7 @@ The project menu copies repository prompts that use the active Scene Loom projec
 
 **Copy plan development prompt** asks an agent to read the storyboard, Project Vision, and target repository, research current technical and design options, and select a stack and coherent development slices. It writes or updates planning Markdown in that repository, maps its ordered slices in Scene Loom, and reports the paths. The plan records confirmed requirements, existing behavior, assumptions, open decisions, sources, and acceptance checks. The planning run ends before implementation.
 
-**Design direction in repository prompts.** For new or redesigned surfaces the plan prompt requires three research lanes (same-task products, community-curated design sources such as Reddit, X, Dribbble, Awwwards and trending galleries, and one source from a completely different world), each with a dated link, what it shows and one borrowed trait. Reference pages remain evidence, creator references and brand requirements are honored, and unavailable browsing is stated. The agent writes at least three named candidate directions (palette, type pairing, layout idea), records the choice and why in the repository's design brief, and lists sibling local projects' palettes and fonts (from DESIGN.md files under the repository's parent directory) to choose a clearly distinct direction, avoiding default clusters such as warm cream, serif and terracotta or green. Impeccable's Direction contract must exist in the brief before any UI code; the review prompt flags its absence as a material finding and the start prompt writes it first. The component library stays mandatory for behavior and accessibility, but the plan specifies theme tokens (colour, radius, density, type) overriding library defaults and review checks rendered screens for default-looking components.
+**Design direction in repository prompts.** For new or redesigned surfaces the plan prompt requires three research lanes (same-task products, community-curated design sources such as Reddit, X, Dribbble, Awwwards and trending galleries, and one source from a completely different world), each with a dated link, what it shows and one borrowed trait. Reference pages remain evidence, creator references and brand requirements are honored, and unavailable browsing is stated. The agent writes at least three named candidate directions (palette, type pairing, layout idea), records the choice and why in the repository's design brief, and lists sibling local projects' palettes and fonts (from DESIGN.md files under the repository's parent directory) to choose a clearly distinct direction, avoiding default clusters such as warm cream, serif and terracotta or green. Impeccable's Direction contract must exist in the brief before any UI code; the review prompt flags its absence as a material finding and the start prompt writes it first. Web frontends use shadcn/ui with project theme tokens for colour, radius, density and type. Keep an existing web component library and flag it in the plan until the owner requests migration. Games and mobile apps use their engine or platform UI. Other frontends use a maintained accessible component library with the same theme-token approach.
 
 **Copy review development plan prompt** asks a fresh agent to check the current plan against the storyboard, implementation, and cited sources. It gives a Ready or Needs revision verdict with findings and a SHA-256 fingerprint of each plan file reviewed. Send material findings back to the planning agent and review the revised files. For a mapped plan, save the independent verdict on the exact mapping. For a legacy plan with no map, pass the Ready result and plan paths to the implementation agent or map the plan to enable card actions.
 
@@ -258,7 +258,7 @@ Read the exact target with `project read STORYBOARD_ID`. Use `schema batch` for 
 
 Small changes (look, feel, layout, timing, wording, fixes) go straight to one builder: no studio round, no plan review, no slice claim and no Loom write. Log them in the project's `docs/CHANGELOG.md`, kept outside the mapped plan files. Big changes (rules, features, scenes, saved data, online) are planned and reviewed. A project's own instructions may be stricter; tell the owner when they are.
 
-**Minor plan edit.** Checkpoint any open claim, edit the plan, then submit `development.plan.propose-minor`. Slice IDs, names, scenes, order, dependencies and the repository cannot change this way; use `development.plan.set` for those. The owner sees the summary, changed file paths and affected slices under Project actions and chooses **Approve minor edit** or **Reject**. Loom does not read or compare file contents, so state the change fully. Approval creates a new plan revision that keeps the Ready verdict and the records of unlisted slices. Listed slices that had work return to Needs verification. A newer proposal replaces the pending one.
+**Minor plan edit.** Checkpoint any open claim, edit the plan, then submit `development.plan.propose-minor`. Slice IDs, names, scenes, order, dependencies and the repository cannot change this way; use `development.plan.set` for those. The owner sees the summary, changed file paths and affected slices under Project prompts and chooses **Approve minor edit** or **Reject**. Loom does not read or compare file contents, so state the change fully. Approval creates a new plan revision that keeps the Ready verdict and the records of unlisted slices. Listed slices that had work return to Needs verification. A newer proposal replaces the pending one.
 
 **Waiver.** Agents cannot record one. On a slice that needs verification or is blocked, the owner uses **Skip checks** in the scene's slice details and gives each check and reason. The slice reads **Accepted with skips**, never Verified. Later slices may start. The skipped checks stay listed until a later Verified checkpoint on that slice. A full plan remap clears the acceptance like any other record.
 
@@ -278,7 +278,7 @@ The existing Foundry read remains available on older targets with **Mesh Foundry
 
 ## Development mode (read only for agents)
 
-The owner sets **Development started** in Project actions. It applies to the Baseline and all named storyboards of that project. The scene detail switch **Keep this scene strict** applies to that scene on the current storyboard. Each change records its UTC timestamp. Content restores preserve these owner settings. Scene overrides follow the stable scene ID on that storyboard, including when a scene is restored.
+The owner sets **Development started** in Project prompts. It applies to the Baseline and all named storyboards of that project. The scene detail switch **Keep this scene strict** applies to that scene on the current storyboard. Each change records its UTC timestamp. Content restores preserve these owner settings. Scene overrides follow the stable scene ID on that storyboard, including when a scene is restored.
 
 Use the existing Scene Loom CLI connection and its configured absolute data root:
 
@@ -304,7 +304,7 @@ Archived storyboards appear under **Archived** in the studio and carry `archived
 
 ## Live scene prerequisites
 
-Enable **Mesh Foundry handoff** in Project actions to use the Rehearsal and Foundry gates. The browser owner controls this setting.
+Enable **Mesh Foundry handoff** in Project prompts to use the Rehearsal and Foundry gates. The browser owner controls this setting.
 
 ```sh
 npm --silent run cli -- scene gates STORYBOARD_TARGET_ID SCENE_ID
