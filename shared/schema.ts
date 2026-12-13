@@ -189,6 +189,7 @@ export const Project = z.strictObject({
   title: z.string().trim().min(1).max(200),
   contentRevision: z.number().int().nonnegative(),
   rehearsalInputRevision: z.number().int().nonnegative().optional(),
+  sceneInputRevisions: z.record(Id, z.number().int().nonnegative()).optional(),
   layoutRevision: z.number().int().nonnegative(),
   updatedAt: z.string(),
   storyboard: Storyboard.optional(),
@@ -202,11 +203,13 @@ export const Project = z.strictObject({
   assets: z.record(Id, Asset),
   positions: z.record(Id, Point),
 });
-const ScenePatch = Scene.omit({
-  id: true,
+const SceneAuthoring = Scene.omit({
+  rehearsalBrief: true,
   rehearsalEvents: true,
+  selectedAssets: true,
   statusReport: true,
-})
+});
+const ScenePatch = SceneAuthoring.omit({ id: true })
   .partial()
   .refine(
     (v) => Object.keys(v).length > 0,
@@ -221,12 +224,6 @@ const ConnectionPatch = Connection.omit({ id: true })
 export const Operation = z.discriminatedUnion('type', [
   ...developmentOperations,
   z.strictObject({
-    type: z.literal('rehearsal.record'),
-    id: Id,
-    afterEventId: Id.nullable(),
-    event: RehearsalEvent,
-  }),
-  z.strictObject({
     type: z.literal('project.vision.set'),
     vision: ProjectVision,
   }),
@@ -235,23 +232,8 @@ export const Operation = z.discriminatedUnion('type', [
     designDirection: DesignDirection,
   }),
   z.strictObject({
-    type: z.literal('asset-suggestion.upsert'),
-    suggestion: AssetSuggestionDraft,
-  }),
-  z.strictObject({
-    type: z.literal('asset-suggestion.retire'),
-    id: Id,
-  }),
-  z.strictObject({
-    type: z.literal('asset-suggestion.result.set'),
-    id: Id,
-    result: AssetSuggestionResult.extend({
-      libraryVersion: z.number().int().nonnegative(),
-    }),
-  }),
-  z.strictObject({
     type: z.literal('scene.create'),
-    scene: Scene.omit({ rehearsalEvents: true, statusReport: true }),
+    scene: SceneAuthoring,
     placement: z.strictObject({ nearSceneId: Id }).optional(),
   }),
   z.strictObject({
@@ -281,7 +263,6 @@ export const Batch = z.strictObject({
   projectId: Id,
   requestId: Id,
   expectedContentRevision: z.number().int().nonnegative(),
-  skipSnapshot: z.literal(true).optional(),
   operations: z.array(Operation).min(1).max(1000),
 });
 export const ProjectSettings = z.strictObject({
@@ -311,7 +292,7 @@ export const Restore = z.union([
   z.strictObject({ backupId: BackupId, recoverCorrupt: z.literal(true) }),
 ]);
 export type SceneData = z.infer<typeof Scene>;
-export type ProjectData = z.infer<typeof Project>;
+export type ProjectData = z.infer<typeof Project> & { archived?: true };
 export type BatchData = z.infer<typeof Batch>;
 export type PointData = z.infer<typeof Point>;
 export type ViewportData = z.infer<typeof Viewport>;
@@ -343,6 +324,7 @@ export type ProjectSummary =
       id: string;
       title: string;
       status: 'ready';
+      archived?: true;
       sceneCount: number;
       updatedAt: string;
       storyboards?: StoryboardSummary[];
@@ -351,6 +333,7 @@ export type ProjectSummary =
       id: string;
       title: string;
       status: 'unreadable';
+      archived?: true;
       error: ApiError;
       storyboards?: StoryboardSummary[];
     };

@@ -24,19 +24,19 @@ import {
   LocateFixed,
   ArrowUpRight,
 } from 'lucide-react';
+import type { SceneGateStatus } from '../shared/scene-gates';
+import type { DevelopmentMode } from '../shared/development-mode';
 import type { PointData, ProjectData, ViewportData } from '../shared/schema';
 import {
   api,
   RequestError,
-  scenePrompt,
+  sceneEditPrompt,
   sceneStatusPrompt,
-  assetGenerationPrompt,
+  rehearsalDraftPrompt,
+  inGameReviewPrompt,
   developmentPrompt,
-  orchestrationActions,
-  orchestrationPrompt,
   type AgentInfo,
-  type CardActionCheck,
-  type OrchestrationCopyAction,
+  type SceneCopyAction,
   type WorkflowStatus,
 } from './api';
 import { SceneCard, type SceneNode } from './SceneCard';
@@ -104,11 +104,11 @@ function CanvasInner({
 }: Parameters<typeof Canvas>[0]) {
   const [nodes, setNodes] = useState<SceneNode[]>([]),
     [expanded, setExpanded] = useState<string | null>(null),
+    [focusRequest, setFocusRequest] = useState(0),
     [selectedSlice, setSelectedSlice] = useState<{
       sceneId: string;
       sliceId: string;
     }>(),
-    [focusRequest, setFocusRequest] = useState(0),
     [search, setSearch] = useState(''),
     [searchOpen, setSearchOpen] = useState(false),
     [zoom, setZoom] = useState(initialViewport?.zoom ?? 1),
@@ -192,6 +192,8 @@ function CanvasInner({
   // recorded snapshot, and re-reads while it stays open.
   useEffect(() => {
     if (!expanded || !project.meshFoundryEnabled) return;
+    const scene = project.scenes.find((item) => item.id === expanded);
+    if (!scene || (!scene.selectedAssets && !scene.rehearsalBrief)) return;
     let stopped = false;
     const load = () =>
       api<WorkflowStatus>(
@@ -215,42 +217,54 @@ function CanvasInner({
     project.id,
     project.contentRevision,
     project.meshFoundryEnabled,
+    project.scenes,
   ]);
-  const resolve = useCallback(
-    async (id: string, name: string, report = notify) => {
-      const p = latest.current;
-      try {
-        await api(
-          `projects/${encodeURIComponent(p.id)}/scenes/${encodeURIComponent(id)}/owner-resolution`,
-          'POST',
-          { name },
-        );
-        await refresh();
-        const workflow = await api<WorkflowStatus>(
-          `projects/${encodeURIComponent(p.id)}/scenes/${encodeURIComponent(id)}/workflow`,
-        ).catch(() => undefined);
-        if (workflow) setWorkflows((old) => ({ ...old, [id]: workflow }));
-        report(`${name} marked resolved. The earlier state stays in history.`);
-      } catch (e) {
-        report(
-          e instanceof RequestError
-            ? e.message
-            : 'Could not save the resolution. Try again.',
-        );
-      }
-    },
-    [notify, refresh],
-  );
+  const [gateRead, setGateRead] = useState<{
+    sceneId: string;
+    status: SceneGateStatus | null;
+  }>();
+  useEffect(() => {
+    if (!expanded || !project.meshFoundryEnabled || project.archived) return;
+    let stopped = false;
+    let reading = false;
+    const load = async () => {
+      if (reading) return;
+      reading = true;
+      const status = await api<SceneGateStatus>(
+        `projects/${project.id}/scenes/${expanded}/gates`,
+      ).catch(() => null);
+      if (!stopped) setGateRead({ sceneId: expanded, status });
+      reading = false;
+    };
+    void load();
+    const timer = setInterval(() => void load(), 20000);
+    window.addEventListener('focus', load);
+    return () => {
+      stopped = true;
+      clearInterval(timer);
+      window.removeEventListener('focus', load);
+    };
+  }, [expanded, project]);
+  const [developmentStarted, setDevelopmentStarted] = useState(false);
+  useEffect(() => {
+    if (!expanded || project.archived) return;
+    let current = true;
+    void api<DevelopmentMode>(`projects/${project.id}/development-mode`).then(
+      (mode) => {
+        if (current) setDevelopmentStarted(mode.developmentStarted);
+      },
+      () => {
+        if (current) setDevelopmentStarted(false);
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [project, expanded]);
   const copy = useCallback(
     async (
       id: string,
-      action:
-        | 'development'
-        | 'continue'
-        | 'edit'
-        | 'assets'
-        | 'resync-status'
-        | OrchestrationCopyAction,
+      action: SceneCopyAction,
       targetKey?: string,
       sliceId?: string,
       report = notify,
@@ -258,15 +272,6 @@ function CanvasInner({
       const p = latest.current,
         s = p.scenes.find((s) => s.id === id);
       if (!s) return;
-      if (
-        action === 'assets' &&
-        (!p.meshFoundryEnabled ||
-          !p.assetSuggestions?.some(
-            (suggestion) =>
-              !suggestion.retired && suggestion.sceneIds.includes(id),
-          ))
-      )
-        return;
       try {
         if (action === 'resync-status') {
           await navigator.clipboard.writeText(sceneStatusPrompt(info, p, s));
@@ -276,8 +281,29 @@ function CanvasInner({
           return;
         }
         if (action === 'development') {
-          const target = sceneDevelopment(p.development, id, sliceId);
+          if (p.meshFoundryEnabled) {
+            const slice = p.development?.plan.slices.find(
+              ({ id }) => id === sliceId,
+            );
+            for (const sceneId of slice?.sceneIds ?? [id]) {
+              const gates = await api<SceneGateStatus>(
+                `projects/${p.id}/scenes/${sceneId}/gates`,
+              ).catch(() => undefined);
+              if (!gates || gates.blocked) {
+                report(
+                  gates?.message ??
+                    'Not live · Could not check scene prerequisites.',
+                );
+                return;
+              }
+            }
+          }
+          const current = latest.current;
+          const target = sceneDevelopment(current.development, id, sliceId);
           if (
+            current.id !== p.id ||
+            current.contentRevision !== p.contentRevision ||
+            current.meshFoundryEnabled !== p.meshFoundryEnabled ||
             !sliceId ||
             target?.next.id !== sliceId ||
             developmentTargetKey(target) !== targetKey
@@ -287,77 +313,64 @@ function CanvasInner({
             );
             return;
           }
-          const prompt = developmentPrompt(info, p, id, sliceId);
+          const prompt = developmentPrompt(info, current, id, sliceId);
           if (prompt) {
             await navigator.clipboard.writeText(prompt);
             report('Development prompt copied. Paste it into your agent.');
           }
           return;
         }
-        if (action !== 'assets' && action !== 'continue' && action !== 'edit') {
-          if (!p.meshFoundryEnabled) return;
-          // The owner's click is checked against freshly read state. If the
-          // workflow moved on, the card refreshes and offers the new action.
-          const base = `projects/${encodeURIComponent(p.id)}/scenes/${encodeURIComponent(id)}`;
-          const check = await api<CardActionCheck>(
-            `${base}/card-action`,
-            'POST',
-            { action },
+        if (
+          action === 'review-game' ||
+          action === 'rehearsal-draft' ||
+          action === 'continue'
+        ) {
+          const latestProject = await api<ProjectData>(
+            `projects/${p.id}`,
           ).catch(() => undefined);
-          let project = p;
-          let scene = s;
-          if (check) {
-            setWorkflows((old) => ({ ...old, [id]: check }));
-            if (check.status === 'changed') {
-              await refresh();
+          if (!latestProject) {
+            report('Not live. Could not read the current storyboard.');
+            return;
+          }
+          const scene = latestProject.scenes.find((item) => item.id === id);
+          if (!scene) {
+            report('This scene is no longer available.');
+            return;
+          }
+          if (action === 'review-game') {
+            const mode = await api<DevelopmentMode>(
+              `projects/${p.id}/development-mode`,
+            ).catch(() => undefined);
+            if (!mode?.developmentStarted) {
               report(
-                `The scene moved on. The card now offers: ${orchestrationActions[check.action].label}.`,
+                mode
+                  ? 'Set Development started in Project actions to review the running game.'
+                  : 'Not live. Could not verify that development started.',
               );
               return;
             }
-            project = await api<ProjectData>(
-              `projects/${encodeURIComponent(p.id)}`,
-            );
-            scene = project.scenes.find((item) => item.id === id) ?? s;
           }
-          const prompt = orchestrationPrompt(
-            info,
-            project,
-            scene,
-            action,
-            check?.next,
+          await navigator.clipboard.writeText(
+            action === 'review-game'
+              ? inGameReviewPrompt(info, latestProject, scene)
+              : rehearsalDraftPrompt(info, latestProject, scene),
           );
-          if (!prompt) {
-            await refresh();
-            report('The scene moved on. Use the updated card action.');
-            return;
-          }
-          await navigator.clipboard.writeText(prompt);
           report(
-            check?.status === 'unverified'
-              ? `Not live: ${check.reason} Prompt copied, but its state is not verified.`
-              : !check
-                ? 'Not live: the current state could not be checked. Prompt copied, but its state is not verified.'
-                : 'Prompt copied. ' + orchestrationActions[action].help,
+            action === 'review-game'
+              ? 'Prompt copied. Paste it into an independent reviewer chat in the game project.'
+              : action === 'continue'
+                ? 'Continue prompt copied. Paste it into your Rehearsal builder chat.'
+                : 'Prompt copied. Paste it into your Rehearsal builder chat.',
           );
           return;
         }
-        await navigator.clipboard.writeText(
-          action === 'assets'
-            ? assetGenerationPrompt(info, p, s)
-            : scenePrompt(info, p, s, action),
-        );
-        const label = {
-          assets: 'Asset-generation',
-          continue: 'Continue',
-          edit: 'Edit',
-        }[action];
-        report(`${label} prompt copied. Paste it into your agent.`);
+        await navigator.clipboard.writeText(sceneEditPrompt(info, p, s));
+        report('Edit prompt copied. Paste it into your Loom agent.');
       } catch {
         report('Clipboard unavailable. Allow clipboard access and try again.');
       }
     },
-    [info, notify, refresh],
+    [info, notify],
   );
   useEffect(() => {
     const game = /(?:\b(?:video ?games?|games?)$|^games? \()/i.test(
@@ -390,6 +403,7 @@ function CanvasInner({
           zIndex: expanded === scene.id ? 10 : 0,
           data: {
             scene,
+            modeProject: project,
             projectId: project.id,
             contentRevision: project.contentRevision,
             number: index + 1,
@@ -401,18 +415,11 @@ function CanvasInner({
             openScene,
             sceneTitles,
             copy,
-            resolve,
             workflow: workflows[scene.id],
-            rehearsalEnabled: !!project.meshFoundryEnabled,
+            gates: gateRead?.sceneId === scene.id ? gateRead.status : undefined,
             rehearsalInputRevision:
               project.rehearsalInputRevision ?? project.contentRevision,
-            assetSuggestions: project.meshFoundryEnabled
-              ? project.assetSuggestions?.filter(
-                  (suggestion) =>
-                    !suggestion.retired &&
-                    suggestion.sceneIds.includes(scene.id),
-                )
-              : undefined,
+            developmentStarted,
           },
         };
       }),
@@ -424,9 +431,10 @@ function CanvasInner({
     recent,
     toggle,
     copy,
-    resolve,
     workflows,
+    gateRead,
     openScene,
+    developmentStarted,
   ]);
   const routingNodes = arrangement.current?.routingNodes ?? nodes;
   const edges = useMemo<Edge[]>(() => {
@@ -753,7 +761,7 @@ function CanvasInner({
           setSelectedSlice(undefined);
           setExpanded(null);
         }}
-        nodesDraggable={!arranging}
+        nodesDraggable={!arranging && !project.archived}
         nodesConnectable={false}
         edgesReconnectable={false}
         deleteKeyCode={null}
@@ -764,6 +772,7 @@ function CanvasInner({
         defaultViewport={initialViewport ?? undefined}
         onMoveEnd={(_, v) => {
           setZoom(v.zoom);
+          if (project.archived) return;
           void api(`projects/${project.id}/viewport`, 'PUT', v).catch((e) =>
             notify(`View not saved: ${(e as Error).message}`),
           );
@@ -852,7 +861,12 @@ function CanvasInner({
       )}
       <div className="canvas-bottom">
         <span className="canvas-hint">
-          Drag to arrange <span /> Scroll to zoom
+          {!project.archived && (
+            <>
+              Drag to arrange <span />
+            </>
+          )}{' '}
+          Scroll to zoom
         </span>
         <div className="zoom-tools">
           <button
@@ -871,15 +885,17 @@ function CanvasInner({
             <Plus size={17} />
           </button>
           <i />
-          <button
-            className="icon-button"
-            aria-label="Arrange scenes"
-            title="Arrange scenes by their connections"
-            disabled={nodes.length < 2 || arranging || saving || saveError}
-            onClick={arrange}
-          >
-            <LayoutGrid size={16} />
-          </button>
+          {!project.archived && (
+            <button
+              className="icon-button"
+              aria-label="Arrange scenes"
+              title="Arrange scenes by their connections"
+              disabled={nodes.length < 2 || arranging || saving || saveError}
+              onClick={arrange}
+            >
+              <LayoutGrid size={16} />
+            </button>
+          )}
           <button
             className="icon-button"
             aria-label="Fit all scenes"

@@ -7,6 +7,7 @@ import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import sharp from 'sharp';
 import { visionFixture } from '../vision-fixture';
+import type { SceneGateStatus } from '../../shared/scene-gates';
 
 test('real CLI ingestion → canvas → copy prompts → drag + live edit → persisted state', async ({
   page,
@@ -127,52 +128,21 @@ test('real CLI ingestion → canvas → copy prompts → drag + live edit → pe
     const plan = await page.evaluate(() => navigator.clipboard.readText());
     expect(plan).toContain(`Scene Loom project: ${title} (${id})`);
     expect(plan).toContain(
-      "Write the plan in the target repository's Markdown",
+      'Development planning → independent development plan reviewer',
     );
-    expect(plan).toContain(
-      'Do not edit application code or implement the slice',
-    );
-    expect(plan).toContain(
-      'extract only broad visual cues from a creator-supplied reference website, such as palette, contrast, restraint, and overall aesthetic',
-    );
-    expect(plan).toContain('use live web research in three lanes');
-    expect(plan).toContain('Community-curated design sources');
-    expect(plan).toContain('One source from a completely different world');
-    expect(plan).toContain('name one specific trait you will borrow');
-    expect(plan).toContain('at least three named candidate directions');
-    expect(plan).toContain(
-      'under the parent directory of the target repository',
-    );
-    expect(plan).toContain("Impeccable's direction contract is a gate");
-    expect(plan).toContain('theme tokens for colour, radius, density and type');
-    expect(plan).toContain('design an original interface for this project');
-    expect(plan).toContain('I authorize browsing official documentation');
-    expect(plan).toContain('Choose the frontend and backend frameworks');
-    expect(plan).toContain('database or persistence approach');
-    expect(plan).toContain('frontend component library autonomously');
+    expect(plan).toContain('project development-mode');
+    expect(plan).toContain('project.design-direction.set');
+    expect(plan).toContain('development.plan.set');
+    expect(plan).toContain('SHA-256');
+
     await openProjectActions();
     await page
       .getByRole('button', { name: 'Copy review development plan prompt' })
       .click();
     const review = await page.evaluate(() => navigator.clipboard.readText());
-    expect(review).toContain(`Scene Loom project: ${title} (${id})`);
     expect(review).toContain('Give a Ready or Needs revision verdict');
-    expect(review).toContain(
-      'SHA-256 of the exact bytes reviewed for each plan file',
-    );
-    expect(review).toContain(
-      'A missing Direction contract is a material finding',
-    );
-    expect(review).toContain(
-      'Check that the planned scope and acceptance checks cover',
-    );
-    for (const prompt of [plan, review]) {
-      expect(prompt).toContain('shared layouts and route transitions');
-      expect(prompt).toContain('verify the effective local datastore');
-    }
-    expect(review).toContain(
-      'without editing the plan or implementing anything',
-    );
+    expect(review).toContain('development.plan.review');
+
     await openProjectActions();
     await page
       .getByRole('button', { name: 'Copy start development prompt' })
@@ -180,124 +150,18 @@ test('real CLI ingestion → canvas → copy prompts → drag + live edit → pe
     const development = await page.evaluate(() =>
       navigator.clipboard.readText(),
     );
-    expect(development).toContain(`Scene Loom project: ${title} (${id})`);
-    expect(development).toContain(
-      'including Project Vision, all scenes, notes, and connections',
-    );
-    expect(development).toContain(
-      'Start development from the reviewed Markdown plan',
-    );
-    expect(development).toContain(
-      'report what is needed and stop before coding',
-    );
-    expect(development).toContain(
-      'Review result (paste here or give its location)',
-    );
     expect(development).toContain('Require a Ready verdict');
-    expect(development).toContain(
-      'Recompute the SHA-256 of each current plan file',
-    );
-    expect(development).toContain('implement it in this session');
-    expect(development).toContain('Build a working implementation by default');
-    expect(development).toContain(
-      'populate its normal local datastore with realistic fictional records',
-    );
-    expect(development).toContain(
-      'Keep seeding local, idempotent, and non-destructive',
-    );
-    expect(development).toContain('run it before handoff');
-    expect(development).toContain(
-      'verify the effective datastore for that exact invocation',
-    );
-    expect(development).toContain(
-      'configure a confirmed local datastore through the normal startup path',
-    );
-    expect(development).toContain(
-      'Use that same local configuration for seeding, browser verification, and the startup instructions',
-    );
-    expect(development).toContain(
-      'Keep unverified scene images unopened by default',
-    );
-    expect(development).toContain(
-      'establish and briefly record an independent design direction before coding',
-    );
-    expect(development).toContain(
-      'in scene descriptions or notes as illustrative unless I explicitly approved them as requirements',
-    );
-    expect(development).not.toContain(
-      'Inspect relevant full-resolution storyboard images as needed',
-    );
-    expect(development).toContain(
-      'Do not build a separate preview or demo feature, mode, route, environment, or startup command',
-    );
-    expect(development).toContain(
-      'Do not substitute simulated success for a working feature',
-    );
-    expect(development).toContain(
-      'Identify synced scenes from a current Repository verification record',
-    );
-    expect(development).toContain(
-      'treat storyboard images and provisional visual directions as creative references',
-    );
-    expect(development).toContain(
-      'use the storyboard as the baseline for established flows and screens within the verified scope',
-    );
-    expect(development).toContain(
-      'An existing repository alone does not prove that a storyboard is synced',
-    );
-    expect(development).toContain(
-      'using a maintained, accessible UI component library is mandatory',
-    );
-    expect(development).toContain(
-      'Verify the library is used in rendered screens',
-    );
-    expect(development).not.toContain('component library where needed');
-    expect(development).toContain(
-      'verify the primary user flow end to end in a browser',
-    );
-    expect(development).toContain(
-      'Use the normal running application and its seeded local data',
-    );
-    expect(development).toContain(
-      'including desktop and mobile for responsive web apps',
-    );
-    expect(development).toContain('complete the primary flow with a keyboard');
-    expect(development).toContain('report browser verification as incomplete');
-    expect(development).toContain('Do not build custom frameworks');
-    expect(development).toContain(
-      "confirm the target repository's design brief contains Impeccable's Direction contract",
-    );
-    expect(development).toContain('they do not look like default components');
-    expect(development).toContain('Use Scene Loom as a read-only reference');
+    expect(development).toContain('Verify the effective local datastore');
+    expect(development).toContain('scene.status.record');
+
     await openProjectActions();
     await page
       .getByRole('button', { name: 'Copy resync with repository prompt' })
       .click();
     const resync = await page.evaluate(() => navigator.clipboard.readText());
-    expect(resync).toContain(`Scene Loom project: ${title} (${id})`);
     expect(resync).toContain('Treat the repository as read-only');
-    expect(resync).toContain(
-      'Review the numbering across the whole storyboard',
-    );
-    expect(resync).toContain('1.2.1 for a child of 1.2');
+    expect(resync).toContain('Repository verification block');
     expect(resync).toContain('attach it to the same scene via mainAssetId');
-    expect(resync).toContain('has an outdated or speculative main image');
-    expect(resync).toContain(
-      'Use the newly imported ID in the verification record',
-    );
-    expect(resync).toContain('Keep planned or partially implemented scenes');
-    expect(resync).toContain(
-      'including one whose image and description already match',
-    );
-    expect(resync).toContain(
-      'add or update a single Repository verification block',
-    );
-    expect(resync).toContain(
-      'use it as expectedContentRevision for both the dry run and publication',
-    );
-    expect(resync).toContain(
-      'recompute the affected changes against the fresh content while preserving intervening edits',
-    );
     expect(resync).toContain('SCENE_LOOM_DATA_DIR');
     expect(cli('project', 'read', id).data).toEqual(initialProject);
 
@@ -478,7 +342,7 @@ test('real CLI ingestion → canvas → copy prompts → drag + live edit → pe
       `Scene: Arrival (arrival)`,
     );
     expect(await page.evaluate(() => navigator.clipboard.readText())).toContain(
-      'default to a text-only planning scene',
+      'Stage: Rehearsal draft',
     );
     await arrival
       .getByRole('button', { name: 'Copy edit prompt for Arrival' })
@@ -607,6 +471,25 @@ test('real CLI ingestion → canvas → copy prompts → drag + live edit → pe
       releaseRefresh();
       await page.unroute('**/api/projects');
     }
+    // Compare camera placement with the same card height on each open.
+    // Live gate behavior is covered separately in progress.spec.ts.
+    const stationGates = `**/api/projects/${id}/scenes/station/gates`;
+    await page.route(stationGates, (route) =>
+      route.fulfill({
+        json: {
+          success: true,
+          data: {
+            mode: 'strict',
+            rehearsal: 'not-live',
+            foundry: 'not-live',
+            blocked: true,
+            message: 'Not live · Rehearsal could not be verified.',
+            assets: [],
+            readAt: new Date().toISOString(),
+          } satisfies SceneGateStatus,
+        },
+      }),
+    );
     await page.getByRole('button', { name: 'Find a scene' }).click();
     const searchInput = page.getByPlaceholder('Search scene titles…');
     await expect(searchInput).toBeFocused();
@@ -657,6 +540,7 @@ test('real CLI ingestion → canvas → copy prompts → drag + live edit → pe
     const refocusedBounds = await station.boundingBox();
     expect(Math.abs(searchBounds!.x - refocusedBounds!.x)).toBeLessThan(2);
     expect(Math.abs(searchBounds!.y - refocusedBounds!.y)).toBeLessThan(2);
+    await page.unroute(stationGates);
     await page.screenshot({ path: 'test-results/search-scene-focus.png' });
     await page.getByRole('button', { name: 'Fit all scenes' }).click();
     await page.screenshot({ path: 'test-results/studio-desktop.png' });
@@ -1141,9 +1025,9 @@ test('viewer reconnects after a real service restart with owned images and saved
     );
     expect(latest.positions).toEqual(arranged.positions);
     await card.getByRole('button', { name: 'Continue from here' }).click();
-    expect(await page.evaluate(() => navigator.clipboard.readText())).toContain(
-      root,
-    );
+    await expect
+      .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+      .toContain(root);
   } finally {
     await stop();
     await rm(root, { recursive: true, force: true });
@@ -1403,7 +1287,7 @@ test('project vision onboarding, safe prompt targets, live refinement and respon
   }
 });
 
-test('named storyboard copy switches and hands Mesh Foundry the exact CLI scene', async ({
+test('named storyboard copy switches and hands Rehearsal the exact CLI scene', async ({
   page,
 }) => {
   const root = '/private/tmp/scene-loom-browser-tests';
@@ -1462,19 +1346,6 @@ test('named storyboard copy switches and hands Mesh Foundry the exact CLI scene'
       ],
     };
     cli(['project', 'apply', id], batch);
-    const runtime = JSON.parse(
-      await readFile(join(root, 'runtime.json'), 'utf8'),
-    );
-    const response = await fetch(`${runtime.url}/api/projects/${id}/settings`, {
-      method: 'PUT',
-      headers: {
-        Authorization: `Bearer ${runtime.token}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ meshFoundryEnabled: true }),
-    });
-    expect(response.ok).toBe(true);
-    const baseline = cli(['project', 'read', id]);
     await page.addInitScript((projectId) => {
       if (!localStorage.getItem('scene-loom-project'))
         localStorage.setItem('scene-loom-project', projectId);
@@ -1482,8 +1353,17 @@ test('named storyboard copy switches and hands Mesh Foundry the exact CLI scene'
     await page.goto('/');
     const trigger = page.locator('.project-trigger');
     await expect(trigger).toContainText('Baseline');
-    await trigger.focus();
-    await page.keyboard.press('Enter');
+    await trigger.click();
+    await page
+      .getByRole('button', { name: 'Project actions', exact: true })
+      .click();
+    const foundryHandoff = page.getByRole('switch', {
+      name: 'Mesh Foundry handoff',
+    });
+    await foundryHandoff.click();
+    await expect(foundryHandoff).toHaveAttribute('aria-checked', 'true');
+    const baseline = cli(['project', 'read', id]);
+    await page.getByRole('button', { name: 'Projects', exact: true }).click();
     const name = page.getByRole('textbox', { name: 'New storyboard name' });
     await name.fill('3D Research Office');
     await expect(page.locator('#project-switcher')).toHaveCSS('opacity', '1');
@@ -1510,50 +1390,43 @@ test('named storyboard copy switches and hands Mesh Foundry the exact CLI scene'
       ...batch,
       projectId: copyId,
       expectedContentRevision: 1,
-      requestId: 'suggest-lobby',
+      requestId: 'copy-vision',
       operations: [
         {
           type: 'project.vision.set',
           vision: { ...visionFixture, name: title },
-        },
-        {
-          type: 'asset-suggestion.upsert',
-          suggestion: {
-            id: 'lobby-sign',
-            name: 'Lobby sign',
-            description: 'A directory sign.',
-            explanation: 'Helps visitors find their way.',
-            sceneIds: ['lobby'],
-          },
         },
       ],
     });
     await page
       .getByRole('button', { name: 'Project Vision', exact: true })
       .click();
-    await page
-      .getByRole('button', { name: 'Copy asset suggestion prompt' })
-      .click();
-    const suggestionPrompt = await page.evaluate(() =>
-      navigator.clipboard.readText(),
-    );
-    expect(suggestionPrompt).toContain(`storyboard target ID ${copyId}`);
-    expect(suggestionPrompt).toContain('asset-suggestion.upsert');
-    await page.screenshot({
-      path: 'test-results/vision-asset-suggestions.png',
-    });
+    await expect(
+      page.getByRole('button', { name: 'Copy asset suggestion prompt' }),
+    ).toHaveCount(0);
     await page.getByRole('button', { name: 'Close Project Vision' }).click();
+    await expect(
+      page.getByRole('button', {
+        name: 'Copy asset-generation prompt for Proposed lobby',
+      }),
+    ).toHaveCount(0);
     const copyPrompt = page.getByRole('button', {
-      name: 'Copy asset-generation prompt for Proposed lobby',
+      name: 'Copy rehearsal draft prompt',
     });
     await copyPrompt.click();
+    await expect
+      .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+      .toContain('Stage: Rehearsal draft');
     const handoff = await page.evaluate(() => navigator.clipboard.readText());
-    expect(handoff).toContain(`Source project: ${title} (${id})`);
     expect(handoff).toContain(
       `Storyboard: 3D Research Office (project ID ${id}, storyboard target ID ${copyId})`,
     );
-    expect(handoff).toContain('asset-suggestion.result.set');
-    expect(handoff).toContain('scene-loom.pin');
+    expect(JSON.parse(handoff.match(/^Source: (.+)$/m)![1])).toEqual({
+      loomProjectId: id,
+      storyboardId: copyId,
+      sceneId: 'lobby',
+      loomContentRevision: 2,
+    });
     const command = handoff.match(
       /^Read scene: (.+) scene read ([\w-]+) ([\w-]+)$/m,
     );
@@ -1562,14 +1435,6 @@ test('named storyboard copy switches and hands Mesh Foundry the exact CLI scene'
     const resolved = cli(['scene', 'read', command![2], command![3]]);
     expect(resolved.scene.title).toBe('Proposed lobby');
     expect(resolved.scene.mainAssetId).toBeNull();
-    const sync = page.getByRole('button', {
-      name: 'Copy accepted-asset sync prompt',
-      exact: true,
-    });
-    await sync.click();
-    await expect
-      .poll(() => page.evaluate(() => navigator.clipboard.readText()))
-      .toContain(`scene accepted-assets ${copyId} lobby`);
     await page.setViewportSize({ width: 390, height: 650 });
     await trigger.click();
     const storyboards = page.getByRole('group', { name: 'Storyboards' });
@@ -1621,9 +1486,11 @@ test('named storyboard copy switches and hands Mesh Foundry the exact CLI scene'
     await expect(trigger).toContainText(renamed);
     expect(cli(['project', 'read', copyId]).title).toBe(renamed);
     await copyPrompt.click();
-    expect(await page.evaluate(() => navigator.clipboard.readText())).toContain(
-      `Source project: ${renamed} (${id})`,
-    );
+    await expect
+      .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+      .toContain(
+        `Storyboard: 3D Research Office (project ID ${id}, storyboard target ID ${copyId})`,
+      );
 
     await writeFile(join(root, 'projects', id, 'project.json'), 'damaged');
     await page.reload();
@@ -1648,5 +1515,95 @@ test('named storyboard copy switches and hands Mesh Foundry the exact CLI scene'
           recursive: true,
           force: true,
         });
+  }
+});
+
+test('the browser owner can change project mode and keep one scene strict', async ({
+  page,
+}) => {
+  const id = `mode_${randomUUID()}`;
+  await page.goto('/');
+  try {
+    await page.evaluate(async (projectId) => {
+      await fetch('/api/session');
+      const post = async (path: string, body: unknown) => {
+        const response = await fetch(path, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+        if (!response.ok) throw new Error(await response.text());
+      };
+      await post('/api/projects', {
+        id: projectId,
+        title: 'Development mode fixture',
+      });
+      await post(`/api/projects/${projectId}/apply`, {
+        schemaVersion: 1,
+        projectId,
+        requestId: 'arrival',
+        expectedContentRevision: 0,
+        operations: [
+          {
+            type: 'scene.create',
+            scene: {
+              id: 'arrival',
+              title: 'Mode test arrival',
+              description: 'A station.',
+              notes: '',
+              supportingAssetIds: [],
+            },
+          },
+        ],
+      });
+      localStorage.setItem('scene-loom-project', projectId);
+    }, id);
+    await page.reload();
+    await page
+      .getByRole('button', { name: 'Development mode fixture Baseline' })
+      .click();
+    await page
+      .getByRole('button', { name: 'Project actions', exact: true })
+      .click();
+    const development = page.getByRole('switch', {
+      name: 'Development started',
+    });
+    await expect(development).toHaveAttribute('aria-checked', 'false');
+    await development.focus();
+    await development.press('Space');
+    await expect(development).toHaveAttribute('aria-checked', 'true');
+    await expect(
+      page.getByText('Development mode', { exact: true }),
+    ).toBeVisible();
+    await page.screenshot({
+      path: 'test-results/development-mode-project.png',
+    });
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Open Mode test arrival' }).click();
+    const strict = page.getByRole('switch', { name: 'Keep this scene strict' });
+    const review = page.getByRole('button', {
+      name: 'Copy in-game scene review prompt',
+    });
+    await review.click();
+    await expect
+      .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+      .toContain('Stage: In-game development review');
+    await expect(strict).toBeEnabled();
+    await strict.click();
+    await expect(strict).toHaveAttribute('aria-checked', 'true');
+    await expect(page.getByText('Strict mode', { exact: true })).toBeVisible();
+    await page.screenshot({ path: 'test-results/development-mode-scene.png' });
+    await page.reload();
+    await page.getByRole('button', { name: 'Open Mode test arrival' }).click();
+    await expect(strict).toHaveAttribute('aria-checked', 'true');
+    await strict.click();
+    await expect(
+      page.getByText('Development mode', { exact: true }),
+    ).toBeVisible();
+  } finally {
+    await rm(join('/private/tmp/scene-loom-browser-tests', 'projects', id), {
+      recursive: true,
+      force: true,
+    });
   }
 });

@@ -11,8 +11,8 @@ A personal local studio for seeing, understanding, and evolving software storybo
 3. The agent imports images and submits structured scene and connection updates.
 4. Scene Loom displays the successful update automatically without manual importing or reloading.
 5. Pan, zoom, fit the canvas, drag cards, and open scene details. Positions persist.
-6. Copy a card's Continue from here or Edit this scene prompt, paste into your agent, and optionally add direction.
-7. The agent reads current state and revises the existing scene or adds connected scenes. Revisions update the selected storyboard. To explore a revamp separately, create a named copy of the current storyboard first.
+6. Use Edit to revise the exact scene with a Loom agent. Use Continue from here to draft that scene with a Rehearsal builder.
+7. To explore a storyboard revamp separately, create a named copy first.
 
 ## Content and interaction
 
@@ -40,18 +40,16 @@ Built-in chat or image generation, game engine integration, 3D asset studio, mul
 
 Software projects include games, websites, web systems, mobile and desktop apps, and developer tools. Copy a new-project starter, provide a rough idea and optional name/type/audience/experience/visual direction/must-haves/boundaries/starting point. The external agent asks a few meaningful questions, researches references and naming collisions when available, develops a written vision and a full connected text storyboard. Games and projects with core 3D work also review visualization options. After explicit approval, the agent publishes the vision, storyboard, and any approved visualization reference in one content batch. Existing projects can define a vision without rewriting their scenes.
 
-Project Vision preserves original intent, confirmed decisions, assumptions, exclusions, and research. Edit and Continue read it and exercise creative judgment when direction is blank, defaulting to one scene. Refine vision changes the brief only unless scene updates are requested. See docs/project-vision-scope.md for the delivery scope and limits.
+Project Vision preserves original intent, confirmed decisions, assumptions, exclusions, and research. Edit reads it and exercises creative judgment when direction is blank, defaulting to one scene. Refine vision changes the brief only unless scene updates are requested. See docs/project-vision-scope.md for the delivery scope and limits.
 
-## Asset concept handoff
+## Scene Rehearsal handoff
 
-When Mesh Foundry is enabled, Project Vision offers an asset suggestion prompt. The agent reads the active storyboard and vision, inspects its approved visualization when present, and saves draft suggestions linked to scenes. A scene with suggestions offers a generation prompt. After creator approval, the agent reuses a pinned revision or publishes a 2D concept in the project's shared Mesh Foundry library, then records the result on the exact storyboard version.
+Loom holds the idea, vision and storyboard. Rehearsal turns a scene into tickable suggestions for space, assets, placements and behavior. The owner finalizes the checklist in Rehearsal, and Foundry produces and accepts revisions scoped to that checklist.
 
 ## Repository workflows
 
 The project menu copies separate prompts to plan development, review the plan in a fresh agent session, and build from the reviewed plan. The agent researches and chooses the stack during planning. Planning Markdown lives in the software repository. The resync prompt updates the storyboard from verified repository behavior. Resync preserves planned scenes and distinguishes them from implemented behavior. The external agent resolves the target repository from the workspace or creator direction.
 
-## Scene orchestration and rehearsal
+## Development mode
 
-With Mesh Foundry handoff enabled, the open scene card reads Foundry's current owner acceptance and shows exact revision IDs and unresolved selections, marked **Not live** with the last recorded state when Foundry cannot be read. A recorded sync is a snapshot kept as evidence. The owner can mark an unresolved required selection resolved from the card; Foundry's acceptance wins once it exists, and the earlier state stays in history. The agent preserves saved pins and the selected list. When every required selection is resolved, the planner proposes placement, camera or traversal, interactions, animation intent and checks, and saves the plan once the owner agrees in chat.
-
-An agent then publishes a placeholder-only draft in Scene Rehearsal using the exact plan identity and stable piece IDs, records its link and content and spec digests on the card, and the owner reviews and accepts it in Rehearsal. The plan and accepted draft inform game implementation, where the implementer carries out model placement, collision, selection, final animation, and runtime checks. Rehearsal no longer imports or fits Foundry assets; earlier fit and candidate evidence remains available in scene history.
+The owner sets the project mode and can keep individual scenes strict. The in-game review prompt is available after development starts and asks for measured evidence from the running game. Earlier orchestration evidence remains visible on the scene.

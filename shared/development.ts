@@ -40,6 +40,17 @@ export const Plan = z.strictObject({
     .max(30),
   slices: z.array(Slice).max(500),
 });
+const fileList = Plan.shape.files;
+const waiver = z.strictObject({
+  check: z.string().trim().min(1).max(500),
+  reason: z.string().trim().min(1).max(2000),
+});
+const waiverList = z.array(waiver).min(1).max(20);
+const minorEdit = z.strictObject({
+  files: fileList,
+  affectedSliceIds: z.array(id).max(500),
+  summary: note,
+});
 const checkpoint = z.strictObject({
   status: status.exclude(['planned']),
   changed: note,
@@ -65,6 +76,21 @@ export const Development = z.strictObject({
       }),
     )
     .optional(),
+  // Optional so records saved before these features still read unchanged.
+  proposal: minorEdit
+    .extend({ id: revision, fromRevision: revision })
+    .optional(),
+  minorEdits: z
+    .array(
+      z.strictObject({
+        planRevision: revision,
+        fromRevision: revision,
+        affectedSliceIds: z.array(id).max(500),
+        summary: note,
+        approvedAt: z.iso.datetime(),
+      }),
+    )
+    .optional(),
   records: z.array(
     z.discriminatedUnion('kind', [
       z.strictObject({
@@ -80,9 +106,35 @@ export const Development = z.strictObject({
         claimId: id,
         checkpoint,
       }),
+      z.strictObject({
+        kind: z.literal('waiver'),
+        sliceId: id,
+        planRevision: revision,
+        claimId: id,
+        waivers: waiverList,
+        approvedAt: z.iso.datetime(),
+      }),
     ]),
   ),
 });
+// Browser owner only. These are deliberately absent from the batch operations.
+export const OwnerDecision = z.discriminatedUnion('type', [
+  z.strictObject({
+    type: z.literal('minor-edit.approve'),
+    proposalId: revision,
+  }),
+  z.strictObject({
+    type: z.literal('minor-edit.reject'),
+    proposalId: revision,
+  }),
+  z.strictObject({
+    type: z.literal('slice.waive'),
+    planRevision: revision,
+    sliceId: id,
+    claimId: id,
+    waivers: waiverList,
+  }),
+]);
 export const developmentOperations = [
   z.strictObject({
     type: z.literal('development.plan.set'),
@@ -108,6 +160,11 @@ export const developmentOperations = [
     sliceId: id,
     claimId: id,
     checkpoint,
+  }),
+  z.strictObject({
+    type: z.literal('development.plan.propose-minor'),
+    planRevision: revision,
+    ...minorEdit.shape,
   }),
 ] as const;
 
@@ -147,22 +204,65 @@ export function planError(plan: Plan, sceneIds: Set<string>) {
   }
 }
 
+// The current revision plus every earlier one whose records still count for
+// this slice: approved minor edits that did not list it.
+function countedRevisions(development: Development, sliceId: string) {
+  const revisions = new Set([development.planRevision]);
+  let revision = development.planRevision;
+  for (;;) {
+    const edit = development.minorEdits?.find(
+      (item) => item.planRevision === revision,
+    );
+    if (!edit) return { revisions, affected: false };
+    if (edit.affectedSliceIds.includes(sliceId))
+      return { revisions, affected: true };
+    revision = edit.fromRevision;
+    revisions.add(revision);
+  }
+}
+
+export function isSettled(status: string) {
+  return status === 'verified' || status === 'accepted-with-skips';
+}
+
 export function sliceProgress(development: Development, id: string) {
   const records = development.records.filter((record) => record.sliceId === id);
   records.reverse();
-  const current = records.find(
-    ({ planRevision }) => planRevision === development.planRevision,
+  const { revisions, affected } = countedRevisions(development, id);
+  const current = records.find(({ planRevision }) =>
+    revisions.has(planRevision),
   );
   const latest = records.find((record) => record.kind === 'checkpoint');
+  const verifiedAt = records.findIndex(isVerified);
+  const status =
+    current?.kind === 'start'
+      ? ('in-development' as const)
+      : current?.kind === 'waiver'
+        ? ('accepted-with-skips' as const)
+        : (current?.checkpoint.status ??
+          // Work done before an edit that touched this slice needs rechecking.
+          (affected && records.length
+            ? ('needs-verification' as const)
+            : ('planned' as const)));
   return {
-    status:
-      current?.kind === 'start'
-        ? 'in-development'
-        : (current?.checkpoint.status ?? 'planned'),
+    status,
     afterClaimId: current?.claimId ?? null,
     claimId: current?.kind === 'start' ? current.claimId : undefined,
     latest,
-  } as const;
+    latestIsCurrent: !!latest && revisions.has(latest.planRevision),
+    // The record a waiver follows, even when a minor edit has reopened it.
+    lastClaimId: records[0]?.claimId,
+    // Skipped checks stay listed until the slice is later verified.
+    skipped: records
+      .slice(0, verifiedAt < 0 ? records.length : verifiedAt)
+      .flatMap((record) => (record.kind === 'waiver' ? record.waivers : [])),
+  };
+}
+
+function isVerified(record: Development['records'][number]) {
+  return (
+    record.kind === 'checkpoint' && record.checkpoint.status === 'verified'
+  );
 }
 
 export function sceneDevelopment(
@@ -178,9 +278,9 @@ export function sceneDevelopment(
       ...sliceProgress(development, slice.id),
       prerequisite: slice.dependencies
         .map((id) => development.plan.slices.find((s) => s.id === id)!)
-        .find((s) => sliceProgress(development, s.id).status !== 'verified'),
+        .find((s) => !isSettled(sliceProgress(development, s.id).status)),
     }));
-  const unfinished = slices.filter(({ status }) => status !== 'verified');
+  const unfinished = slices.filter(({ status }) => !isSettled(status));
   const ready = unfinished.filter(({ prerequisite }) => !prerequisite);
   const next =
     (sliceId ? slices.find(({ id }) => id === sliceId) : undefined) ??
@@ -210,6 +310,7 @@ export const developmentLabels = {
   'needs-verification': 'Needs verification',
   blocked: 'Blocked',
   verified: 'Verified',
+  'accepted-with-skips': 'Accepted with skips',
 } as const;
 
 export function developmentTargetKey(

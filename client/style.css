@@ -1431,6 +1431,9 @@ kbd {
   margin: 0;
   padding: 0;
 }
+.scene-production-dialog .studio-copy-action + .game-resume {
+  margin-top: 20px;
+}
 .scene-production-dialog .game-resume-summary h3 {
   margin-bottom: 8px;
   font: 700 20px var(--font-display);
@@ -1566,19 +1569,6 @@ kbd {
   margin-block: 0.15rem 0.55rem;
 }
 
-.orchestration-manifest textarea {
-  display: block;
-  width: 100%;
-  min-height: 5rem;
-  margin-block: 0.35rem;
-  padding: 0.5rem;
-  font: inherit;
-  color: inherit;
-  background: transparent;
-  border: 1px solid currentColor;
-  border-radius: 0.4rem;
-}
-
 .orchestration-decisions {
   display: flex;
   flex-wrap: wrap;
@@ -1651,15 +1641,60 @@ p.workflow-live[data-live='false']::before {
   border-radius: 50%;
 }
 
-.workflow-resolve {
-  display: grid;
-  gap: 0.4rem;
-  justify-items: start;
-  margin-bottom: 0.5rem;
+.development-mode-control > button {
+  width: 100%;
 }
-.scene-production-dialog .workflow-resolve > .studio-copy-action {
-  width: auto;
-  max-width: 100%;
-  margin: 0;
+
+.scene-detail .development-mode-control {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 10px;
+}
+
+.scene-detail .development-mode-control > button {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
   text-align: left;
+}
+
+.development-mode-control p {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.archived-projects {
+  border-top: 1px solid var(--line);
+  margin-top: 4px;
+}
+
+.archived-projects summary {
+  color: var(--muted);
+  cursor: pointer;
+  padding: 10px;
+}
+
+.archive-banner {
+  padding: 8px 16px;
+  color: var(--muted);
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+
+.development-decision {
+  display: grid;
+  gap: 6px;
+  padding: 10px 0;
+  overflow-wrap: anywhere;
+}
+
+.development-decision p,
+.development-decision ul {
+  margin: 0;
+  font-size: 12px;
+}
+
+.development-decision label {
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
 }

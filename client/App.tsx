@@ -7,6 +7,8 @@ import {
   useRef,
   useState,
 } from 'react';
+import { PlanEditDecision } from './DevelopmentDecisions';
+import { DevelopmentModeControl } from './DevelopmentModeControl';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   ChevronDown,
@@ -26,14 +28,15 @@ const Canvas = lazy(() =>
 import {
   api,
   starterPrompt,
-  assetSuggestionPrompt,
   workflowGuidePrompt,
+  orchestratorPrompt,
   visionPrompt,
   firstStoryboardPrompt,
   repositoryPrompt,
   type AgentInfo,
 } from './api';
 import { VisionPanel } from './VisionPanel';
+import type { SceneGateStatus } from '../shared/scene-gates';
 import { BaselineName } from '../shared/storyboard';
 import type {
   ProjectData,
@@ -41,7 +44,7 @@ import type {
   ProjectSummary,
 } from '../shared/schema';
 function readyTarget(project: ProjectSummary) {
-  if (project.status === 'ready') return project.id;
+  if (project.status === 'ready' && !project.archived) return project.id;
   return project.storyboards?.find((item) => item.status === 'ready')?.id;
 }
 export function App() {
@@ -118,15 +121,20 @@ export function App() {
     const version = ++requestVersion.current;
     const list = await api<ProjectSummary[]>('projects');
     const targets = list.flatMap((p) => [
-      ...(p.status === 'ready' ? [p.id] : []),
+      ...(p.status === 'ready' && !p.archived ? [p.id] : []),
       ...(p.storyboards ?? [])
         .filter((item) => item.status === 'ready')
         .map((item) => item.id),
     ]);
     if (version !== requestVersion.current) return;
     setProjects(list);
+    const archivedTargets = list
+      .filter((p) => p.archived && p.status === 'ready')
+      .map((p) => p.id);
     const id =
-      activeRef.current && targets.includes(activeRef.current)
+      activeRef.current &&
+      (targets.includes(activeRef.current) ||
+        archivedTargets.includes(activeRef.current))
         ? activeRef.current
         : (targets[0] ?? null);
     if (id !== activeRef.current) {
@@ -244,23 +252,59 @@ export function App() {
           : starterPrompt(info, existing ? (project ?? undefined) : undefined),
     );
   }
-  function copyRepositoryPrompt(
+  async function copyRepositoryPrompt(
     action: Parameters<typeof repositoryPrompt>[2],
   ) {
     if (!info || !project || project.id !== activeRef.current) return;
+    if (action === 'develop' && project.meshFoundryEnabled) {
+      for (const scene of project.scenes) {
+        const gates = await api<SceneGateStatus>(
+          `projects/${project.id}/scenes/${scene.id}/gates`,
+        ).catch(() => undefined);
+        if (activeRef.current !== project.id) return;
+        if (!gates || gates.blocked) {
+          notify(
+            `${scene.title} · ${gates?.message ?? 'Not live · Could not check scene prerequisites.'}`,
+          );
+          return;
+        }
+      }
+    }
+    if (action === 'develop' && project.meshFoundryEnabled) {
+      const current = await api<ProjectData>(`projects/${project.id}`).catch(
+        () => undefined,
+      );
+      if (activeRef.current !== project.id) return;
+      if (
+        !current ||
+        current.contentRevision !== project.contentRevision ||
+        current.meshFoundryEnabled !== project.meshFoundryEnabled
+      ) {
+        notify('The storyboard changed. Use the current project action.');
+        return;
+      }
+    }
     void copyPrompt(repositoryPrompt(info, project, action));
     closePicker();
   }
   const normalizedQuery = projectQuery.trim().toLocaleLowerCase();
-  const matchingProjects = picker
+  const matchingEntries = picker
     ? projects.filter((p) =>
         p.title.toLocaleLowerCase().includes(normalizedQuery),
       )
     : [];
+  // An archived Baseline still heads its project while it has active storyboards.
+  const matchingProjects = matchingEntries.filter(
+    (p) => !p.archived || p.storyboards?.length,
+  );
+  const archivedProjects = matchingEntries.filter((p) => p.archived);
   const tabStop =
     matchingProjects.find((p) => p.id === focusedProject && readyTarget(p)) ??
     matchingProjects.find(readyTarget);
-  const currentProjectId = project?.storyboard?.projectId ?? project?.id;
+  const currentProjectId =
+    project?.archived && project.storyboard
+      ? project.id
+      : (project?.storyboard?.projectId ?? project?.id);
   const currentProject = projects.find((p) => p.id === currentProjectId);
   function openProject(id: string) {
     if (id !== activeRef.current) {
@@ -274,7 +318,9 @@ export function App() {
   }
   function selectProject(summary: ProjectSummary) {
     const target =
-      summary.id === currentProjectId && project?.id === activeRef.current
+      summary.id === currentProjectId &&
+      project?.id === activeRef.current &&
+      !project.archived
         ? project.id
         : readyTarget(summary);
     if (target) openProject(target);
@@ -284,6 +330,7 @@ export function App() {
     if (
       !project ||
       project.id !== activeRef.current ||
+      project.archived ||
       copyingStoryboard ||
       currentProject?.status !== 'ready'
     )
@@ -382,7 +429,7 @@ export function App() {
                     <span title={project?.title}>{project?.title}</span>
                   </div>
                   <div className="project-menu-list">
-                    {project && project.id === active && (
+                    {project && !project.archived && project.id === active && (
                       <>
                         <button
                           disabled={!info || !project.scenes.length}
@@ -414,9 +461,27 @@ export function App() {
                           Copy resync with repository prompt{' '}
                           <ArrowUpRight size={15} />
                         </button>
+                        <button
+                          disabled={!info}
+                          onClick={() => {
+                            if (!info) return;
+                            void copyPrompt(orchestratorPrompt(info, project));
+                            closePicker();
+                          }}
+                        >
+                          Copy orchestrator handoff prompt{' '}
+                          <ArrowUpRight size={15} />
+                        </button>
+                        <PlanEditDecision key={project.id} project={project} />
                       </>
                     )}
-                    {project && project.id === active && (
+                    {project && !project.archived && project.id === active && (
+                      <DevelopmentModeControl
+                        key={project.id}
+                        project={project}
+                      />
+                    )}
+                    {project && !project.archived && project.id === active && (
                       <button
                         className="project-setting"
                         role="switch"
@@ -471,7 +536,7 @@ export function App() {
                         return;
                       const rows = Array.from(
                         event.currentTarget.querySelectorAll<HTMLButtonElement>(
-                          'button:not(:disabled)',
+                          'button:not(:disabled):not(.archived-project-row)',
                         ),
                       );
                       const index = rows.findIndex(
@@ -507,15 +572,46 @@ export function App() {
                         <span>
                           {p.title}
                           <small>
-                            {p.status === 'ready'
-                              ? `${p.sceneCount} scenes`
-                              : 'Needs recovery'}
+                            {p.archived
+                              ? 'Baseline archived'
+                              : p.status === 'ready'
+                                ? `${p.sceneCount} scenes`
+                                : 'Needs recovery'}
                           </small>
                         </span>
                         {currentProjectId === p.id && <Check size={15} />}
                       </button>
                     ))}
-                    {!matchingProjects.length && (
+                    {!!archivedProjects.length && (
+                      <details className="archived-projects">
+                        <summary>Archived</summary>
+                        {archivedProjects.map((p) => (
+                          <button
+                            key={p.id}
+                            type="button"
+                            className="archived-project-row"
+                            disabled={p.status === 'unreadable'}
+                            aria-current={active === p.id ? 'true' : undefined}
+                            onClick={() => openProject(p.id)}
+                          >
+                            <span>
+                              {p.storyboards
+                                ? `${p.title} · ${BaselineName}`
+                                : p.title}
+                              <small>
+                                {p.status === 'ready'
+                                  ? `${p.sceneCount} scenes`
+                                  : 'Original files preserved in migration output'}
+                              </small>
+                            </span>
+                            {active === p.id && (
+                              <Check size={15} aria-hidden="true" />
+                            )}
+                          </button>
+                        ))}
+                      </details>
+                    )}
+                    {!matchingEntries.length && (
                       <p role="status">
                         {projects.length
                           ? 'No matching projects.'
@@ -523,70 +619,79 @@ export function App() {
                       </p>
                     )}
                   </div>
-                  {currentProject && project?.id === active && (
-                    <div className="storyboard-controls">
-                      <div className="storyboard-label" id="storyboard-label">
-                        Storyboards
-                      </div>
-                      <div
-                        className="storyboard-list"
-                        role="group"
-                        aria-labelledby="storyboard-label"
-                      >
-                        {[
-                          {
-                            id: currentProject.id,
-                            name: BaselineName,
-                            status: currentProject.status,
-                          },
-                          ...(currentProject.storyboards ?? []),
-                        ].map((item) => (
-                          <button
-                            key={item.id}
-                            type="button"
-                            aria-current={
-                              item.id === active ? 'true' : undefined
-                            }
-                            disabled={item.status === 'unreadable'}
-                            onClick={() => openProject(item.id)}
-                          >
-                            <span>
-                              {item.name}
-                              {item.status === 'unreadable' && (
-                                <small>Needs recovery</small>
-                              )}
-                            </span>
-                            {item.id === active && (
-                              <Check size={15} aria-hidden="true" />
-                            )}
-                          </button>
-                        ))}
-                      </div>
-                      <form onSubmit={(event) => void copyStoryboard(event)}>
-                        <input
-                          aria-label="New storyboard name"
-                          placeholder="New storyboard name"
-                          required
-                          disabled={currentProject.status === 'unreadable'}
-                          maxLength={80}
-                          value={storyboardName}
-                          onChange={(event) =>
-                            setStoryboardName(event.target.value)
-                          }
-                        />
-                        <button
-                          disabled={
-                            copyingStoryboard ||
-                            !storyboardName.trim() ||
-                            currentProject.status === 'unreadable'
-                          }
+                  {currentProject &&
+                    !project?.archived &&
+                    project?.id === active && (
+                      <div className="storyboard-controls">
+                        <div className="storyboard-label" id="storyboard-label">
+                          Storyboards
+                        </div>
+                        <div
+                          className="storyboard-list"
+                          role="group"
+                          aria-labelledby="storyboard-label"
                         >
-                          {copyingStoryboard ? 'Copying…' : 'Create copy'}
-                        </button>
-                      </form>
-                      {storyboardError && <p role="alert">{storyboardError}</p>}
-                    </div>
-                  )}
+                          {[
+                            // An archived Baseline opens from Archived.
+                            ...(currentProject.archived
+                              ? []
+                              : [
+                                  {
+                                    id: currentProject.id,
+                                    name: BaselineName,
+                                    status: currentProject.status,
+                                  },
+                                ]),
+                            ...(currentProject.storyboards ?? []),
+                          ].map((item) => (
+                            <button
+                              key={item.id}
+                              type="button"
+                              aria-current={
+                                item.id === active ? 'true' : undefined
+                              }
+                              disabled={item.status === 'unreadable'}
+                              onClick={() => openProject(item.id)}
+                            >
+                              <span>
+                                {item.name}
+                                {item.status === 'unreadable' && (
+                                  <small>Needs recovery</small>
+                                )}
+                              </span>
+                              {item.id === active && (
+                                <Check size={15} aria-hidden="true" />
+                              )}
+                            </button>
+                          ))}
+                        </div>
+                        <form onSubmit={(event) => void copyStoryboard(event)}>
+                          <input
+                            aria-label="New storyboard name"
+                            placeholder="New storyboard name"
+                            required
+                            disabled={currentProject.status === 'unreadable'}
+                            maxLength={80}
+                            value={storyboardName}
+                            onChange={(event) =>
+                              setStoryboardName(event.target.value)
+                            }
+                          />
+                          <button
+                            disabled={
+                              copyingStoryboard ||
+                              !storyboardName.trim() ||
+                              currentProject.status === 'unreadable'
+                            }
+                          >
+                            {copyingStoryboard ? 'Copying…' : 'Create copy'}
+                          </button>
+                        </form>
+                        {storyboardError && (
+                          <p role="alert">{storyboardError}</p>
+                        )}
+                      </div>
+                    )}
                   <div className="project-menu-footer">
                     <button
                       disabled={!info}
@@ -598,7 +703,7 @@ export function App() {
                       <span>Copy new project starter prompt</span>
                       <ArrowUpRight size={15} />
                     </button>
-                    {project && project.id === active && (
+                    {project && !project.archived && project.id === active && (
                       <button
                         aria-label="Project actions"
                         title="Project actions"
@@ -642,10 +747,10 @@ export function App() {
           </button>
         </div>
       </header>
-      {projects.some((p) => p.status === 'unreadable') && (
+      {projects.some((p) => p.status === 'unreadable' && !p.archived) && (
         <div className="error-banner" role="status">
           {projects
-            .filter((p) => p.status === 'unreadable')
+            .filter((p) => p.status === 'unreadable' && !p.archived)
             .map((p) => p.title)
             .join(', ')}
           : needs recovery.{' '}
@@ -665,6 +770,9 @@ export function App() {
             Retry
           </button>
         </div>
+      )}
+      {project?.archived && !loading && (
+        <div className="archive-banner">Archived storyboard · Read only</div>
       )}
       {loading ? (
         <div className="empty-state">
@@ -689,6 +797,10 @@ export function App() {
             refresh={refresh}
           />
         </Suspense>
+      ) : project?.archived ? (
+        <section className="empty-state">
+          <p>This archived storyboard has no scenes.</p>
+        </section>
       ) : (
         <section className="empty-state">
           <div className="empty-composition">
@@ -736,14 +848,6 @@ export function App() {
           project={project}
           close={closeVision}
           copy={() => void copyStart(true, !!project.vision)}
-          copySuggestions={
-            info &&
-            project.id === activeRef.current &&
-            project.meshFoundryEnabled &&
-            project.vision
-              ? () => void copyPrompt(assetSuggestionPrompt(info, project))
-              : undefined
-          }
         />
       )}
       <AnimatePresence>

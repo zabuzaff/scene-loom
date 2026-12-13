@@ -77,12 +77,14 @@ Scene Loom has no dependency on fish.exe or any other software repository. No cl
 
 ## Develop a project vision
 
-Use **Copy new project starter prompt** in the project menu, or the empty-studio starting prompt. Paste it into your agent and fill in your rough idea; the other fields are optional. The agent develops the concept, asks a few questions, presents a Project Vision and full connected text storyboard for approval, then publishes them together. Games and projects with core 3D work also approve a visualization for Project Vision. **Project Vision** opens the saved brief and a prompt to define or refine it. Edit and Continue can take your direction or use agent judgment when left blank. Research and image generation require capabilities in your external agent; naming web checks are preliminary, not legal clearance. See [the enhancement scope](docs/project-vision-scope.md).
+Use **Copy new project starter prompt** in the project menu, or the empty-studio starting prompt. Paste it into your agent and fill in your rough idea; the other fields are optional. The agent develops the concept, asks a few questions, presents a Project Vision and full connected text storyboard for approval, then publishes them together. Games and projects with core 3D work also approve a visualization for Project Vision. **Project Vision** opens the saved brief and a prompt to define or refine it. Edit updates the storyboard with your Loom agent. Continue takes the scene into Rehearsal. Research and image generation require capabilities in your external agent; naming web checks are preliminary, not legal clearance. See [the enhancement scope](docs/project-vision-scope.md).
 
 ### Agent and harness compatibility
 
 Scene Loom uses a local CLI and versioned JSON schemas, not a particular AI provider. Use any agent harness that can execute the CLI on the machine running the studio (with the same data directory). A remote agent needs an explicitly configured way to execute locally; copying a prompt alone does not provide machine access. Browsing and image generation are optional external capabilities: agents can publish text-only scenes and attach imported images later. Plain-text questions work without harness-specific interactive controls.
 
-### Optional Mesh Foundry handoff
+### Scene Rehearsal handoff
 
-Turn on **Mesh Foundry handoff** in the active storyboard's project menu to use **Copy asset suggestion prompt** in Project Vision. The agent saves suggestions linked to scenes. Those scenes offer **Copy asset-generation prompt** for approved reuse or concept generation in the project's shared Mesh Foundry library. Results are pinned to the active storyboard version.
+Copy **Copy rehearsal draft prompt** or **Continue from here** on a scene and paste it into the Rehearsal builder chat. In Rehearsal, select and finalize the suggestions to send to Mesh Foundry. Use **Copy in-game scene review prompt** after the owner sets **Development started** in Project actions.
+
+Earlier asset suggestions, draft links and reviews remain available as read-only history. On an older storyboard, **Mesh Foundry handoff** controls the live acceptance display for its recorded selections.

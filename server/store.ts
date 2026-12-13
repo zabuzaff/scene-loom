@@ -1,4 +1,3 @@
-import { validateOrchestration } from './orchestration.js';
 import {
   copyFile,
   mkdtemp,
@@ -17,10 +16,14 @@ import { EventEmitter } from 'node:events';
 import sharp, { type Metadata } from 'sharp';
 import { z } from 'zod';
 import {
+  OwnerDecision,
+  isSettled,
   planError,
   sceneDevelopment,
   sliceProgress,
 } from '../shared/development.js';
+import { SceneGates } from './scene-gates.js';
+import type { DevelopmentMode } from '../shared/development-mode.js';
 import { BaselineName } from '../shared/storyboard.js';
 import {
   Id,
@@ -61,7 +64,7 @@ export function fail(
   throw new StudioError(code, message, status, suggestion, location);
 }
 type Receipt = { id: string; hash: string; result: MutationResult };
-type State = ProjectData & { receipts: Receipt[] };
+type State = z.infer<typeof Project> & { receipts: Receipt[] };
 export type MutationResult = {
   success: true;
   projectId: string;
@@ -102,9 +105,28 @@ export async function atomicWrite(file: string, value: unknown) {
     await unlink(temp).catch(() => {});
   }
 }
+const ModeTransition = z.strictObject({
+  sceneId: Id.optional(),
+  enabled: z.boolean(),
+  changedAt: z.iso.datetime(),
+});
+const ModeHistory = z.array(ModeTransition);
+
+function validateAssetPaths(id: string, asset: State['assets'][string]) {
+  if (
+    asset.id !== id ||
+    asset.path !== `assets/${id}.webp` ||
+    asset.thumbnailPath !== `thumbnails/${id}.webp`
+  )
+    fail('INVALID_ASSET', `Invalid stored paths for image ${id}.`, 409);
+}
+
 export class Store extends EventEmitter {
   private tail: Promise<unknown> = Promise.resolve();
-  constructor(public root: string) {
+  constructor(
+    public root: string,
+    private readonly gates = new SceneGates(),
+  ) {
     super();
   }
   private serial<T>(task: () => Promise<T>): Promise<T> {
@@ -114,6 +136,82 @@ export class Store extends EventEmitter {
   }
   private folder(id: string) {
     return join(this.root, 'projects', Id.parse(id));
+  }
+  private async hasArchiveMarker(id: string) {
+    try {
+      await stat(join(this.folder(id), 'archive.json'));
+      return true;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
+      throw error;
+    }
+  }
+  private async storyboardIdentity(id: string) {
+    return readFile(join(this.folder(id), 'storyboard.json'), 'utf8')
+      .then((raw) => Storyboard.parse(JSON.parse(raw)))
+      .catch((error) => {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+        return undefined;
+      });
+  }
+  private async assertActive(id: string) {
+    if (await this.hasArchiveMarker(id)) this.archivedError(id);
+  }
+  private archivedError(id: string): never {
+    fail(
+      'PROJECT_ARCHIVED',
+      `Storyboard ${id} is archived.`,
+      409,
+      'Open an active storyboard to make changes.',
+    );
+  }
+  // Archiving is per target. A storyboard never inherits it from its Baseline.
+  private async loadActive(id: string) {
+    await this.assertActive(id);
+    return this.load(id);
+  }
+  async validateMigrationTarget(id: string) {
+    const state = await this.load(id);
+    if (state.id !== id)
+      fail('INVALID_PROJECT_ID', 'Project ID does not match its folder.');
+    if (state.storyboard) {
+      // A damaged Baseline is reported on its own entry. Healthy storyboards
+      // stay active, as they do in the studio during Baseline recovery.
+      const owner = await this.load(state.storyboard.projectId).catch(
+        (error) => {
+          if (
+            !(error instanceof StudioError) ||
+            error.code !== 'CORRUPT_PROJECT'
+          )
+            throw error;
+          return undefined;
+        },
+      );
+      if (
+        owner &&
+        (owner.id !== state.storyboard.projectId || owner.storyboard)
+      )
+        fail(
+          'INVALID_STORYBOARD_OWNER',
+          'Storyboard must belong to a Baseline.',
+        );
+    }
+    for (const [assetId, asset] of Object.entries(state.assets)) {
+      validateAssetPaths(assetId, asset);
+      for (const path of [
+        asset.path,
+        asset.thumbnailPath,
+        `assets/${assetId}.source`,
+      ]) {
+        const file = await stat(join(this.folder(id), path)).catch((error) => {
+          if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+          return undefined;
+        });
+        if (!file?.isFile())
+          fail('MISSING_ASSET', `Stored image file is missing: ${path}.`);
+      }
+    }
+    await this.validate(state);
   }
   private async load(id: string): Promise<State> {
     try {
@@ -141,7 +239,8 @@ export class Store extends EventEmitter {
     }
   }
   async read(id: string): Promise<ProjectData> {
-    const { receipts: _receipts, ...project } = await this.load(id);
+    const { receipts: _receipts, ...stored } = await this.load(id);
+    const project: ProjectData = stored;
     if (project.storyboard) {
       try {
         project.title = (await this.load(project.storyboard.projectId)).title;
@@ -156,6 +255,7 @@ export class Store extends EventEmitter {
           throw error;
       }
     }
+    if (await this.hasArchiveMarker(id)) project.archived = true;
     return project;
   }
   async list(): Promise<ProjectSummary[]> {
@@ -173,13 +273,20 @@ export class Store extends EventEmitter {
             storyboard?: ProjectData['storyboard'];
           }> => {
             try {
-              const p = await this.load(e.name);
+              const p = await this.read(e.name);
+              if (p.id !== e.name)
+                fail(
+                  'CORRUPT_PROJECT',
+                  'Project ID does not match its folder.',
+                  500,
+                );
               return {
                 storyboard: p.storyboard,
                 summary: {
                   id: p.id,
                   title: p.title,
                   status: 'ready',
+                  archived: p.archived,
                   sceneCount: p.scenes.length,
                   updatedAt: p.updatedAt,
                 },
@@ -200,18 +307,17 @@ export class Store extends EventEmitter {
                       'Check project folder permissions before retrying.',
                     );
               // The immutable identity survives damage to the mutable canvas.
-              const identity = await readFile(
-                join(this.folder(e.name), 'storyboard.json'),
-                'utf8',
-              )
-                .then((raw) => Storyboard.parse(JSON.parse(raw)))
-                .catch(() => undefined);
+              const identity = await this.storyboardIdentity(e.name).catch(
+                () => undefined,
+              );
+              const archived = await this.hasArchiveMarker(e.name);
               return {
                 storyboard: identity,
                 summary: {
                   id: e.name,
                   title: e.name,
                   status: 'unreadable',
+                  archived: archived ? true : undefined,
                   error: {
                     code: issue.code,
                     message: issue.message,
@@ -225,7 +331,7 @@ export class Store extends EventEmitter {
     );
     const storyboards = new Map<string, StoryboardSummary[]>();
     for (const { summary, storyboard } of entriesWithState) {
-      if (!storyboard) continue;
+      if (!storyboard || summary.archived) continue;
       const siblings = storyboards.get(storyboard.projectId) ?? [];
       siblings.push({
         id: summary.id,
@@ -235,22 +341,32 @@ export class Store extends EventEmitter {
       storyboards.set(storyboard.projectId, siblings);
     }
     return entriesWithState.flatMap(({ summary, storyboard }) => {
-      if (storyboard) return [];
-      const children = storyboards.get(summary.id);
+      // Active storyboards stay grouped under their Baseline, archived or not.
+      const children = storyboard ? undefined : storyboards.get(summary.id);
       if (children) {
         summary.storyboards = children.sort((a, b) =>
           a.name.localeCompare(b.name),
         );
       }
-      return [summary];
+      if (summary.archived)
+        return [
+          {
+            ...summary,
+            title: storyboard
+              ? `${summary.title} · ${storyboard.name}`
+              : summary.title,
+          },
+        ];
+      return storyboard ? [] : [summary];
     });
   }
   async createStoryboard(sourceId: string, input: unknown) {
     return this.serial(async () => {
       const { name } = CreateStoryboard.parse(input);
-      const source = await this.load(sourceId);
+      const source = await this.loadActive(sourceId);
       const projectId = source.storyboard?.projectId ?? sourceId;
-      const project = (await this.list()).find((item) => item.id === projectId);
+      const targets = await this.list();
+      const project = targets.find((item) => item.id === projectId);
       if (project?.status !== 'ready')
         fail(
           'NOT_FOUND',
@@ -261,6 +377,13 @@ export class Store extends EventEmitter {
         BaselineName,
         ...(project.storyboards ?? []).map((item) => item.name),
       ];
+      // Archived storyboards keep their names within the project.
+      for (const item of targets.filter((item) => item.archived)) {
+        const identity = await this.storyboardIdentity(item.id).catch(
+          () => undefined,
+        );
+        if (identity?.projectId === projectId) names.push(identity.name);
+      }
       if (
         names.some((existing) => existing.toLowerCase() === name.toLowerCase())
       )
@@ -276,15 +399,19 @@ export class Store extends EventEmitter {
           sourceId,
           sourceContentRevision: source.contentRevision,
         },
-        assetSuggestions: source.assetSuggestions?.map(
-          ({ result: _result, ...draft }) => draft,
-        ),
+        assetSuggestions: undefined,
         scenes: source.scenes.map(
-          ({ rehearsalEvents: _events, statusReport: _status, ...scene }) =>
-            scene,
+          ({
+            rehearsalBrief: _brief,
+            rehearsalEvents: _events,
+            selectedAssets: _selected,
+            statusReport: _status,
+            ...scene
+          }) => scene,
         ),
         development: undefined,
         rehearsalInputRevision: 0,
+        sceneInputRevisions: undefined,
         contentRevision: 0,
         layoutRevision: 0,
         receipts: [],
@@ -297,17 +424,7 @@ export class Store extends EventEmitter {
         await mkdir(join(staging, 'assets'));
         await mkdir(join(staging, 'thumbnails'));
         for (const [assetId, asset] of Object.entries(fork.assets)) {
-          if (
-            asset.id !== assetId ||
-            asset.path !== `assets/${assetId}.webp` ||
-            asset.thumbnailPath !== `thumbnails/${assetId}.webp`
-          ) {
-            fail(
-              'INVALID_ASSET',
-              'Restore the source storyboard asset manifest before copying.',
-              409,
-            );
-          }
+          validateAssetPaths(assetId, asset);
           for (const path of [
             asset.path,
             asset.thumbnailPath,
@@ -335,6 +452,7 @@ export class Store extends EventEmitter {
       const data = CreateProject.parse(input);
       const id = data.id ?? `project_${randomUUID()}`;
       const dir = this.folder(id);
+      await this.assertActive(id);
       try {
         await stat(join(dir, 'project.json'));
         fail('ALREADY_EXISTS', `Project ${id} already exists.`, 409);
@@ -361,7 +479,7 @@ export class Store extends EventEmitter {
   }
   async importAsset(id: string, path: string, kind?: AssetKind) {
     return this.serial(async () => {
-      const p = await this.load(id);
+      const p = await this.loadActive(id);
       if (!isAbsolute(path))
         fail('INVALID_ASSET', 'Use an absolute local image path.');
       const s = await stat(path).catch(() =>
@@ -507,14 +625,10 @@ export class Store extends EventEmitter {
     )
       fail('DUPLICATE_ID', 'Asset suggestion IDs must be unique.');
     for (const suggestion of suggestions)
-      if (
-        new Set(suggestion.sceneIds).size !== suggestion.sceneIds.length ||
-        (!suggestion.retired &&
-          suggestion.sceneIds.some((id) => !scenes.has(id)))
-      )
+      if (new Set(suggestion.sceneIds).size !== suggestion.sceneIds.length)
         fail(
           'INVALID_SCENE_LINKS',
-          'Asset suggestions must link to distinct existing scenes.',
+          'Historical asset suggestion links must be distinct.',
         );
     const visualizationId = p.vision?.visualizationAssetId;
     const checkImage = async (id: string, owner: string, sceneId?: string) => {
@@ -610,24 +724,7 @@ export class Store extends EventEmitter {
   async apply(input: unknown, dryRun = false): Promise<MutationResult> {
     return this.serial(async () => {
       const batch = Batch.parse(input);
-      if (batch.skipSnapshot) {
-        const [operation] = batch.operations;
-        const selection =
-          operation.type === 'scene.patch' &&
-          operation.changes.selectedAssets !== undefined &&
-          Object.keys(operation.changes).length === 1;
-        const sync =
-          operation.type === 'rehearsal.record' &&
-          operation.event.kind === 'orchestration' &&
-          operation.event.record.stage === 'sync';
-        if (batch.operations.length !== 1 || (!selection && !sync))
-          fail(
-            'VALIDATION_ERROR',
-            'Skipping the snapshot requires a single asset selection or orchestration sync.',
-            400,
-          );
-      }
-      const p = await this.load(batch.projectId);
+      const p = await this.loadActive(batch.projectId);
       const digest = hash(batch);
       const old = p.receipts.find((x) => x.id === batch.requestId);
       if (old) {
@@ -654,16 +751,13 @@ export class Store extends EventEmitter {
         : undefined;
       if (priorVisualization && !priorVisualization.kind)
         priorVisualization.kind = 'visualization';
-      const rehearsalOnly = batch.operations.every(
-        (op) => op.type === 'rehearsal.record',
-      );
       const developmentOnly =
         batch.operations.length === 1 &&
         batch.operations[0].type.startsWith('development.');
       const statusOnly =
         batch.operations.length === 1 &&
         batch.operations[0].type === 'scene.status.record';
-      const workflowOnly = rehearsalOnly || developmentOnly || statusOnly;
+      const workflowOnly = developmentOnly || statusOnly;
       if (
         !statusOnly &&
         batch.operations.some((op) => op.type === 'scene.status.record')
@@ -681,16 +775,8 @@ export class Store extends EventEmitter {
           'MIXED_DEVELOPMENT_BATCH',
           'Submit one development operation in its own batch.',
         );
-      if (
-        !workflowOnly &&
-        batch.operations.some((op) => op.type === 'rehearsal.record')
-      )
-        fail(
-          'MIXED_REHEARSAL_BATCH',
-          'Record rehearsal events separately from storyboard edits.',
-        );
       const affected = new Set<string>();
-      const updatedDrafts = new Set<string>();
+      const warnings: string[] = [];
       for (const [index, op] of batch.operations.entries()) {
         if (op.type === 'development.plan.set') {
           const previous = next.development;
@@ -712,6 +798,7 @@ export class Store extends EventEmitter {
             plan: op.plan,
             planRevision: p.contentRevision + 1,
             records: previous?.records ?? [],
+            minorEdits: previous?.minorEdits,
             priorPlans: previous
               ? [
                   ...(previous.priorPlans ?? []),
@@ -727,6 +814,44 @@ export class Store extends EventEmitter {
             ...op.plan.slices,
             ...(previous?.plan.slices ?? []),
           ])
+            slice.sceneIds.forEach((id) => affected.add(id));
+          continue;
+        }
+        if (op.type === 'development.plan.propose-minor') {
+          const development = next.development;
+          if (!development || development.planRevision !== op.planRevision)
+            fail(
+              'STALE_DEVELOPMENT',
+              'The plan mapping changed. Read the current storyboard.',
+              409,
+            );
+          if (development.review?.verdict !== 'ready')
+            fail(
+              'DEVELOPMENT_REVIEW_REQUIRED',
+              'Only a Ready plan can take a minor edit.',
+              409,
+            );
+          const { files, affectedSliceIds, summary } = op;
+          const mapped = new Set(development.plan.slices.map(({ id }) => id));
+          if (
+            new Set(files.map(({ path }) => path)).size !== files.length ||
+            new Set(affectedSliceIds).size !== affectedSliceIds.length ||
+            affectedSliceIds.some((id) => !mapped.has(id))
+          )
+            fail(
+              'INVALID_DEVELOPMENT_PLAN',
+              'List distinct plan files and mapped slice IDs.',
+            );
+          if (hash(files) === hash(development.plan.files))
+            fail('UNCHANGED_DEVELOPMENT_PLAN', 'No plan file changed.');
+          development.proposal = {
+            id: p.contentRevision + 1,
+            fromRevision: op.planRevision,
+            files,
+            affectedSliceIds,
+            summary,
+          };
+          for (const slice of development.plan.slices)
             slice.sceneIds.forEach((id) => affected.add(id));
           continue;
         }
@@ -795,6 +920,25 @@ export class Store extends EventEmitter {
                 'Use the current scene action. The slice is claimed, complete, or waiting for a prerequisite.',
                 409,
               );
+            if (p.meshFoundryEnabled) {
+              for (const sceneId of slice.sceneIds) {
+                const gate = await this.gates.read(
+                  p,
+                  sceneId,
+                  (await this.resolveDevelopmentMode(p, p.id, sceneId)).data
+                    .effectiveMode,
+                );
+                if (gate.blocked)
+                  fail(
+                    'SCENE_GATE_BLOCKED',
+                    gate.message ?? 'Scene prerequisites are incomplete.',
+                    409,
+                    'Read the scene gates and resolve any strict prerequisites.',
+                    sceneId,
+                  );
+                if (gate.message) warnings.push(`${sceneId}: ${gate.message}`);
+              }
+            }
             development.records.push({
               kind: 'start',
               planRevision,
@@ -839,41 +983,6 @@ export class Store extends EventEmitter {
           affected.add(op.id);
           continue;
         }
-        if (op.type === 'rehearsal.record') {
-          if (!p.meshFoundryEnabled)
-            fail(
-              'HANDOFF_DISABLED',
-              'Enable Mesh Foundry handoff for this storyboard.',
-              403,
-            );
-          const scene = next.scenes.find(({ id }) => id === op.id);
-          if (!scene) fail('NOT_FOUND', 'Scene does not exist.', 404);
-          const events = (scene.rehearsalEvents ??= []);
-          if ((events.at(-1)?.eventId ?? null) !== op.afterEventId)
-            fail(
-              'STALE_REHEARSAL',
-              'The scene handoff changed. Reread before recording evidence.',
-              409,
-            );
-          if (op.event.kind === 'orchestration') {
-            if (batch.operations.length !== 1)
-              fail(
-                'MIXED_REHEARSAL_BATCH',
-                'Record one orchestration event per batch.',
-              );
-            await validateOrchestration(p, scene, op.event);
-            events.push(op.event);
-            affected.add(op.id);
-            continue;
-          }
-          // The Rehearsal and Foundry fit loop is retired. Earlier records stay
-          // readable as history; nothing new is written in that shape.
-          fail(
-            'LEGACY_RECORD',
-            'Brief review, candidate, candidate review and fit records are retired. Record an orchestration event instead.',
-            409,
-          );
-        }
         if (op.type === 'project.design-direction.set') {
           next.designDirection = op.designDirection;
           continue;
@@ -881,52 +990,6 @@ export class Store extends EventEmitter {
         if (op.type === 'project.vision.set') {
           next.vision = op.vision;
           if (!next.storyboard) next.title = op.vision.name;
-          continue;
-        }
-        if (
-          op.type === 'asset-suggestion.upsert' ||
-          op.type === 'asset-suggestion.retire' ||
-          op.type === 'asset-suggestion.result.set'
-        ) {
-          if (p.meshFoundryEnabled !== true)
-            fail(
-              'HANDOFF_DISABLED',
-              'Enable Mesh Foundry handoff for this storyboard.',
-              403,
-            );
-          const suggestions = (next.assetSuggestions ??= []);
-          const id =
-            op.type === 'asset-suggestion.upsert' ? op.suggestion.id : op.id;
-          const prior = suggestions.find((suggestion) => suggestion.id === id);
-          if (prior?.retired && op.type !== 'asset-suggestion.retire')
-            fail('SUGGESTION_RETIRED', 'Use a new ID for a new draft.', 409);
-          if (op.type === 'asset-suggestion.upsert') {
-            updatedDrafts.add(id);
-            if (prior) Object.assign(prior, op.suggestion);
-            else suggestions.push(op.suggestion);
-          } else {
-            if (!prior)
-              fail('NOT_FOUND', 'Asset suggestion does not exist.', 404);
-            if (op.type === 'asset-suggestion.retire') {
-              prior.retired = true;
-            } else {
-              const previous = prior.result;
-              if (
-                previous?.libraryVersion !== undefined &&
-                (previous.libraryId !== op.result.libraryId ||
-                  previous.libraryVersion > op.result.libraryVersion ||
-                  (previous.libraryVersion === op.result.libraryVersion &&
-                    (previous.assetId !== op.result.assetId ||
-                      previous.revisionId !== op.result.revisionId)))
-              )
-                fail(
-                  'STALE_ASSET_RESULT',
-                  'Reread the current Mesh Foundry pin before writing back.',
-                  409,
-                );
-              prior.result = op.result;
-            }
-          }
           continue;
         }
         const sceneOp = op.type.startsWith('scene.');
@@ -963,26 +1026,6 @@ export class Store extends EventEmitter {
           affected.add(op.id);
         }
       }
-      const deletedScenes = new Set(
-        batch.operations.flatMap((op) =>
-          op.type === 'scene.delete' ? [op.id] : [],
-        ),
-      );
-      if (deletedScenes.size && next.assetSuggestions) {
-        const remaining = new Set(next.scenes.map((scene) => scene.id));
-        next.assetSuggestions = next.assetSuggestions
-          .map((suggestion) =>
-            suggestion.retired || updatedDrafts.has(suggestion.id)
-              ? suggestion
-              : {
-                  ...suggestion,
-                  sceneIds: suggestion.sceneIds.filter(
-                    (id) => !deletedScenes.has(id) || remaining.has(id),
-                  ),
-                },
-          )
-          .filter((suggestion) => suggestion.sceneIds.length);
-      }
       for (const op of batch.operations)
         if (
           op.type === 'scene.create' &&
@@ -1018,42 +1061,63 @@ export class Store extends EventEmitter {
           next.positions[op.scene.id] = point;
         }
       await this.validate(next, this.folder(p.id), p);
-      const unchangedResults =
-        batch.operations.every(
-          (op) => op.type === 'asset-suggestion.result.set',
-        ) && hash(next.assetSuggestions) === hash(p.assetSuggestions);
       const result: MutationResult = {
         success: true,
         projectId: p.id,
-        contentRevision: p.contentRevision + (unchangedResults ? 0 : 1),
+        contentRevision: p.contentRevision + 1,
         affectedIds: [...affected],
-        warnings: [],
+        warnings,
       };
       if (dryRun) return { ...result, dryRun: true };
-      if (unchangedResults) return result;
       next.contentRevision++;
       next.rehearsalInputRevision = workflowOnly
         ? (p.rehearsalInputRevision ?? p.contentRevision)
         : next.contentRevision;
+      const newScenes = new Set(
+        batch.operations.flatMap((op) =>
+          op.type === 'scene.create' ? [op.scene.id] : [],
+        ),
+      );
+      const previousScenes = new Map(
+        p.scenes.map((scene) => [scene.id, scene]),
+      );
+      const basis = ({
+        title,
+        description,
+        notes,
+        mainAssetId,
+        supportingAssetIds,
+      }: ProjectData['scenes'][number]) =>
+        hash([
+          title,
+          description,
+          notes,
+          mainAssetId ?? null,
+          supportingAssetIds,
+        ]);
+      next.sceneInputRevisions = Object.fromEntries(
+        next.scenes.map((scene) => {
+          const prior = previousScenes.get(scene.id);
+          const changed =
+            !prior || newScenes.has(scene.id) || basis(scene) !== basis(prior);
+          return [
+            scene.id,
+            changed
+              ? next.contentRevision
+              : (p.sceneInputRevisions?.[scene.id] ?? 0),
+          ];
+        }),
+      );
       next.updatedAt = new Date().toISOString();
       next.receipts.push({ id: batch.requestId, hash: digest, result });
       next.receipts = next.receipts.slice(-100);
-      const reset = batch.operations.some(
-        (op) =>
-          op.type === 'rehearsal.record' &&
-          op.event.kind === 'orchestration' &&
-          op.event.record.stage === 'sync' &&
-          op.event.record.legacyReset,
-      );
-      const shouldSnapshot = !reset && !batch.skipSnapshot;
-      if (shouldSnapshot) await this.snapshot(p);
+      await this.snapshot(p);
       await atomicWrite(join(this.folder(p.id), 'project.json'), next);
-      if (shouldSnapshot)
-        await this.prune(p.id).catch(() =>
-          result.warnings.push(
-            'Backup retention cleanup failed; the update was saved.',
-          ),
-        );
+      await this.prune(p.id).catch(() =>
+        result.warnings.push(
+          'Backup retention cleanup failed; the update was saved.',
+        ),
+      );
       this.emit('change', {
         projectId: p.id,
         kind: 'content',
@@ -1062,10 +1126,219 @@ export class Store extends EventEmitter {
       return result;
     });
   }
+  async ownerDecision(id: string, input: unknown) {
+    return this.serial(async () => {
+      const decision = OwnerDecision.parse(input);
+      const p = await this.loadActive(id);
+      const next: State = structuredClone(p);
+      const development = next.development;
+      function stale(): never {
+        fail(
+          'STALE_DEVELOPMENT',
+          'The development record changed. Review it again.',
+          409,
+        );
+      }
+      if (!development) stale();
+      const approvedAt = new Date().toISOString();
+      if (decision.type === 'slice.waive') {
+        const { planRevision, sliceId, claimId, waivers } = decision;
+        if (development.planRevision !== planRevision) stale();
+        if (development.review?.verdict !== 'ready')
+          fail(
+            'DEVELOPMENT_REVIEW_REQUIRED',
+            'An independent Ready review is required.',
+            409,
+          );
+        const slice = development.plan.slices.find((s) => s.id === sliceId);
+        if (!slice) stale();
+        const current = sliceProgress(development, sliceId);
+        if (current.lastClaimId !== claimId) stale();
+        if (
+          (current.status !== 'needs-verification' &&
+            current.status !== 'blocked') ||
+          slice.dependencies.some(
+            (d) => !isSettled(sliceProgress(development, d).status),
+          )
+        )
+          fail(
+            'DEVELOPMENT_NOT_WAIVABLE',
+            'Only a checkpointed slice that needs verification or is blocked, with finished prerequisites, can skip checks.',
+            409,
+          );
+        development.records.push({
+          kind: 'waiver',
+          planRevision,
+          sliceId,
+          claimId,
+          waivers,
+          approvedAt,
+        });
+      } else {
+        const proposal = development.proposal;
+        if (!proposal || proposal.id !== decision.proposalId) stale();
+        delete development.proposal;
+        if (decision.type === 'minor-edit.approve') {
+          if (proposal.fromRevision !== development.planRevision) stale();
+          const active = development.plan.slices.find(
+            (s) => sliceProgress(development, s.id).claimId,
+          );
+          if (active)
+            fail(
+              'DEVELOPMENT_ACTIVE_CLAIM',
+              `Checkpoint the active slice "${active.name}" before approving.`,
+              409,
+            );
+          const planRevision = p.contentRevision + 1;
+          development.priorPlans = [
+            ...(development.priorPlans ?? []),
+            {
+              plan: development.plan,
+              planRevision: development.planRevision,
+              review: development.review,
+            },
+          ];
+          development.minorEdits = [
+            ...(development.minorEdits ?? []),
+            {
+              planRevision,
+              fromRevision: development.planRevision,
+              affectedSliceIds: proposal.affectedSliceIds,
+              summary: proposal.summary,
+              approvedAt,
+            },
+          ];
+          development.plan = { ...development.plan, files: proposal.files };
+          development.planRevision = planRevision;
+        }
+      }
+      next.contentRevision++;
+      // A workflow decision leaves storyboard inputs and checklists current.
+      next.rehearsalInputRevision =
+        p.rehearsalInputRevision ?? p.contentRevision;
+      next.updatedAt = approvedAt;
+      await this.validate(next, this.folder(p.id), p);
+      await this.snapshot(p);
+      await atomicWrite(join(this.folder(p.id), 'project.json'), next);
+      await this.prune(p.id).catch(() => {});
+      const affectedIds = [
+        ...new Set(development.plan.slices.flatMap((s) => s.sceneIds)),
+      ];
+      this.emit('change', { projectId: id, kind: 'content', affectedIds });
+      return { contentRevision: next.contentRevision };
+    });
+  }
+  private async modeHistory(id: string) {
+    // Owner decisions survive content restore and are never inherited by copies.
+    const file = join(this.folder(id), 'development-mode.json');
+    try {
+      return {
+        file,
+        transitions: ModeHistory.parse(
+          JSON.parse(await readFile(file, 'utf8')),
+        ),
+      };
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT')
+        return { file, transitions: [] as z.infer<typeof ModeHistory> };
+      fail(
+        'INVALID_MODE_HISTORY',
+        'Development mode history could not be read safely.',
+        500,
+      );
+    }
+  }
+
+  async developmentMode(
+    id: string,
+    sceneId?: string,
+    change?: { enabled: boolean; expectedVersion: string | undefined },
+  ) {
+    return this.serial(async () =>
+      this.resolveDevelopmentMode(
+        await this.loadActive(id),
+        id,
+        sceneId,
+        change,
+      ),
+    );
+  }
+
+  async sceneGates(id: string, sceneId: string) {
+    const { target, mode } = await this.serial(async () => {
+      const target = await this.loadActive(id);
+      const { data } = await this.resolveDevelopmentMode(target, id, sceneId);
+      return { target, mode: data.effectiveMode };
+    });
+    return this.gates.read(target, sceneId, mode);
+  }
+
+  private async resolveDevelopmentMode(
+    target: State,
+    id: string,
+    sceneId?: string,
+    change?: { enabled: boolean; expectedVersion: string | undefined },
+  ) {
+    const projectId = target.storyboard?.projectId ?? id;
+    // The project switch lives in the Baseline folder. It is not project
+    // content, so an archived Baseline does not lock it for active storyboards.
+    if (projectId !== id) await this.load(projectId);
+    if (
+      sceneId !== undefined &&
+      !target.scenes.some((scene) => scene.id === sceneId)
+    )
+      fail('NOT_FOUND', 'Scene does not exist on this storyboard.', 404);
+
+    const baseline = await this.modeHistory(projectId);
+    const scoped =
+      sceneId !== undefined && projectId !== id
+        ? await this.modeHistory(id)
+        : baseline;
+    let developmentStarted =
+      baseline.transitions.filter((item) => item.sceneId === undefined).at(-1)
+        ?.enabled ?? false;
+    let strictOverride =
+      sceneId === undefined
+        ? undefined
+        : (scoped.transitions.filter((item) => item.sceneId === sceneId).at(-1)
+            ?.enabled ?? false);
+    const modeVersion = () =>
+      `"${baseline.transitions.length}-${scoped.transitions.length}${sceneId === undefined ? '' : `-${target.contentRevision}`}"`;
+    if (change) {
+      if (change.expectedVersion !== modeVersion())
+        fail(
+          'MODE_CONFLICT',
+          'Development mode changed. Read the current mode and try again.',
+          409,
+        );
+      if (change.enabled !== (strictOverride ?? developmentStarted)) {
+        scoped.transitions.push({
+          sceneId,
+          enabled: change.enabled,
+          changedAt: new Date().toISOString(),
+        });
+        await atomicWrite(scoped.file, scoped.transitions);
+        if (sceneId === undefined) developmentStarted = change.enabled;
+        else strictOverride = change.enabled;
+        this.emit('change', { projectId: id, kind: 'development-mode' });
+      }
+    }
+    const data: DevelopmentMode = {
+      projectId,
+      storyboardId: id,
+      ...(sceneId === undefined ? {} : { sceneId, strictOverride }),
+      developmentStarted,
+      effectiveMode:
+        developmentStarted && !strictOverride ? 'development' : 'strict',
+      readAt: new Date().toISOString(),
+    };
+    return { data, version: modeVersion() };
+  }
+
   async settings(id: string, input: unknown) {
     return this.serial(async () => {
       const settings = ProjectSettings.parse(input);
-      const project = await this.load(id);
+      const project = await this.loadActive(id);
       if ((project.meshFoundryEnabled ?? false) === settings.meshFoundryEnabled)
         return;
       project.meshFoundryEnabled = settings.meshFoundryEnabled;
@@ -1076,7 +1349,7 @@ export class Store extends EventEmitter {
   async layout(id: string, input: unknown) {
     return this.serial(async () => {
       const data = LayoutPatch.parse(input),
-        p = await this.load(id);
+        p = await this.loadActive(id);
       if (
         data.expectedContentRevision !== undefined &&
         p.contentRevision !== data.expectedContentRevision
@@ -1106,17 +1379,23 @@ export class Store extends EventEmitter {
     });
   }
   async viewport(id: string, input?: unknown) {
-    await this.load(id);
     const file = join(this.folder(id), 'viewport.json');
     if (input === undefined) {
+      const project = await this.read(id);
       try {
         return Viewport.parse(JSON.parse(await readFile(file, 'utf8')));
       } catch (e) {
-        if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null;
+        if (
+          (e as NodeJS.ErrnoException).code === 'ENOENT' ||
+          (project.archived &&
+            (e instanceof SyntaxError || e instanceof z.ZodError))
+        )
+          return null;
         throw e;
       }
     }
     return this.serial(async () => {
+      await this.loadActive(id);
       const view = Viewport.parse(input);
       await atomicWrite(file, view);
       return view;
@@ -1127,8 +1406,11 @@ export class Store extends EventEmitter {
       fail('NOT_FOUND', 'Project folder does not exist.', 404),
     );
     const dir = join(this.folder(id), 'backups');
-    await mkdir(dir, { recursive: true });
-    return (await readdir(dir))
+    const entries = await readdir(dir).catch((error) => {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+      throw error;
+    });
+    return entries
       .filter((x) => /^[a-zA-Z0-9_-]+\.json$/.test(x))
       .sort()
       .reverse();
@@ -1138,7 +1420,7 @@ export class Store extends EventEmitter {
       const data = Restore.parse(input);
       let p: State | undefined;
       try {
-        p = await this.load(id);
+        p = await this.loadActive(id);
       } catch (e) {
         if (
           !(e instanceof StudioError) ||
@@ -1195,12 +1477,16 @@ export class Store extends EventEmitter {
         updatedAt: new Date().toISOString(),
       };
       restored.rehearsalInputRevision = restored.contentRevision;
+      restored.sceneInputRevisions = Object.fromEntries(
+        restored.scenes.map(({ id }) => [id, restored.contentRevision]),
+      );
       if (restored.development) {
         const development = restored.development;
         restored.development = {
           ...development,
           planRevision: restored.contentRevision,
           review: undefined,
+          proposal: undefined,
           priorPlans: [
             ...(development.priorPlans ?? []),
             {
@@ -1240,6 +1526,7 @@ export class Store extends EventEmitter {
     const p = await this.load(id),
       a = p.assets[Id.parse(assetId)];
     if (!a) fail('NOT_FOUND', 'Image not found.', 404);
+    validateAssetPaths(assetId, a);
     return join(this.folder(id), thumbnail ? a.thumbnailPath : a.path);
   }
 }

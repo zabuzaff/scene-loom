@@ -302,3 +302,27 @@ Desktop Chrome verified; no cross-browser/mobile-first claim. No built-in AI/cha
 - **Stored design direction.** Optional project-level `designDirection` written via `project.design-direction.set` (content, not approval; whole-model validation, content revision and atomic publication as for every batch). The repository plan prompt records the choice there as well as in the repo brief and reads other Loom projects' `designDirection` (CLI `project list` and `project read`) for anti-sameness. The Project Vision panel shows it read-only. Old projects load without it.
 - **`npm run up`.** `scripts/dev-up.ts` starts Scene Loom, Mesh Foundry and Scene Rehearsal from their sibling checkouts if not already running and prints name, url, pid, data dir and revision, with `stale` when a service's reported revision differs from its checkout's git revision. `-- --status` only prints. It stops nothing. Scene Loom's `runtime.json` now also records pid, port, dataDir, revision and startedAt (extra fields; the CLI ignores them). Mesh Foundry reports no revision, so it is shown as "not reported" and never stale. Exercised end to end against disposable data directories and ports 4441-4443 (started, second run left them alone), then stopped and removed; unit tests cover the table and staleness logic.
 - **Browser gap closed.** New Chrome tests click **Mark Gate resolved (owner)** through the real browser session against a fixture Foundry, assert the card moves on to planning, and assert the **Not live** notice when the fixture Foundry is unreachable. Rendered inspection led to three UI fixes: the stray ring beside "not live" in the progress line, the full-width resolve button, and the duplicated "last recorded state" wording. The same suite exercises the evidence summary and the design direction panel.
+
+### Workflow redesign slice 1
+
+Added the owner browser controls for project development mode and the per-storyboard scene override. C1 reads use the existing local bearer connection and have read-only CLI commands. Timestamped mode changes are stored atomically alongside each target's project data, separately from content snapshots. Named storyboards inherit the project's mode, and new copies start with fresh scene overrides.
+
+### Workflow redesign slice 3
+
+Loom prompt actions now use the idea → storyboard → Rehearsal checklist → Foundry handoff. Scene cards copy the exact C2 source tuple. Continue uses the same Rehearsal prompt, and Edit stays with Loom. Development prompts read live mode and use current checklist and pin evidence where applicable. In-game review is available after the owner starts development and produces measured findings for the responsible builder. The older asset planning, sync and orchestration copy actions were removed.
+
+### Workflow redesign slice 4
+
+Retired Loom writes for old rehearsal events, selected assets, briefs, asset suggestions and owner gap resolutions. Existing historical records and links still load and display on their original targets. Foundry acceptance for earlier selections still reads the live library with a labeled fallback. The browser no longer offers actions that advance the retired stages.
+
+### Workflow redesign slice 5
+
+Added the offline Loom migration command and read-only archive browsing. Dry run reports target dispositions without publishing. Explicit apply writes a backup and a separate staged output. The canonical Kairo storyboard stays active; the owning project's Baseline and the other older storyboard are archived. Archiving is per target and never inherited from the Baseline. Records that fail validation remain in the migrated tree and are reported without rewriting their bytes.
+
+### Workflow redesign slice 2
+
+Opted-in storyboards show per-scene Rehearsal and live Foundry prerequisites. Loom validates the exact finalized checklist and pin identities, distinguishes a verified change from an outage, and checks the gate again before guarded development starts. Existing checkpoints and legacy Foundry evidence remain readable.
+
+Legacy storyboards without per-scene revision history begin tracking a scene when its inputs first change under this version. Unrelated storyboard edits leave the scene's checklist valid. After a Loom restart, an unapproved checklist appears pending if Rehearsal cannot confirm that approval reopened, since Loom's previous live observations are kept in memory.
+
+The canvas camera regression uses a fixed prerequisite response for its geometry comparisons. Live prerequisite reads can finish on either side of the opening animation and give the card different heights at the moment it is fitted. The browser progress scenarios and scene-gate tests cover live status separately.

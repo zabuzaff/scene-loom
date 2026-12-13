@@ -19,7 +19,8 @@
     "demo": "tsx scripts/demo.ts",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "icons": "tsx scripts/icons.ts"
+    "icons": "tsx scripts/icons.ts",
+    "migrate": "tsx scripts/migrate.ts"
   },
   "dependencies": {
     "@fastify/static": "10.1.9",

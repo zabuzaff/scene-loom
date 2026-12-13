@@ -1,13 +1,5 @@
-import {
-  acceptancePreview,
-  checkCardAction,
-  workflowStatus,
-} from './orchestration.js';
-import { sourceIsAccepted } from './foundry.js';
-import { nameKey, orchestrationState } from '../shared/orchestration.js';
-import { Model } from '../shared/rehearsal.js';
-import { randomUUID } from 'node:crypto';
-import Fastify from 'fastify';
+import { acceptancePreview, workflowStatus } from './orchestration.js';
+import Fastify, { type FastifyRequest } from 'fastify';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createReadStream } from 'node:fs';
@@ -43,6 +35,23 @@ export async function createApp(options: {
   const equal = (v: string) =>
     Buffer.byteLength(v) === Buffer.byteLength(token) &&
     timingSafeEqual(Buffer.from(v), Buffer.from(token));
+  const ownerBrowser = (req: FastifyRequest) =>
+    req.headers.authorization === undefined &&
+    req.headers['sec-fetch-site'] === 'same-origin' &&
+    req.headers['sec-fetch-mode'] === 'cors' &&
+    req.headers['sec-fetch-dest'] === 'empty';
+  const requireOwner = (req: FastifyRequest) => {
+    const cookie =
+      /(?:^|;\s*)scene_loom_owner=([a-f0-9]+)/.exec(
+        req.headers.cookie ?? '',
+      )?.[1] ?? '';
+    if (!req.headers.origin || !ownerBrowser(req) || !ownerEqual(cookie))
+      fail(
+        'OWNER_DECISION_REQUIRED',
+        'Change this setting in the Scene Loom browser.',
+        403,
+      );
+  };
   app.addHook('onRequest', async (req, reply) => {
     if (!hosts.has(req.headers.host ?? ''))
       fail('FORBIDDEN_HOST', 'Use the local Scene Loom address.', 403);
@@ -110,7 +119,7 @@ export async function createApp(options: {
     const cookies = [`scene_loom=${token}; HttpOnly; SameSite=Strict; Path=/`];
     // Requests carrying an Authorization header follow the CLI path and never
     // receive the owner cookie.
-    if (!req.headers.authorization)
+    if (ownerBrowser(req))
       cookies.push(
         `scene_loom_owner=${ownerSecret}; HttpOnly; SameSite=Strict; Path=/`,
       );
@@ -135,6 +144,28 @@ export async function createApp(options: {
   app.get('/api/projects/:id', async (req) =>
     ok(await store.read((req.params as { id: string }).id)),
   );
+  for (const path of [
+    '/api/projects/:id/development-mode',
+    '/api/projects/:id/scenes/:sceneId/development-mode',
+  ]) {
+    app.get(path, async (req, reply) => {
+      const { id, sceneId } = req.params as { id: string; sceneId?: string };
+      const { data, version } = await store.developmentMode(id, sceneId);
+      return reply.header('ETag', version).send(ok(data));
+    });
+    app.put(path, async (req, reply) => {
+      requireOwner(req);
+      const { id, sceneId } = req.params as { id: string; sceneId?: string };
+      const { enabled } = z
+        .strictObject({ enabled: z.boolean() })
+        .parse(req.body);
+      const { data, version } = await store.developmentMode(id, sceneId, {
+        enabled,
+        expectedVersion: req.headers['if-match'],
+      });
+      return reply.header('ETag', version).send(ok(data));
+    });
+  }
   app.post('/api/projects/:id/storyboards', async (req) =>
     ok(
       await store.createStoryboard((req.params as { id: string }).id, req.body),
@@ -151,6 +182,10 @@ export async function createApp(options: {
       rehearsalInputRevision: p.rehearsalInputRevision ?? p.contentRevision,
       scene: s,
     });
+  });
+  app.get('/api/projects/:id/scenes/:sceneId/gates', async (req) => {
+    const { id, sceneId } = req.params as { id: string; sceneId: string };
+    return ok(await store.sceneGates(id, sceneId));
   });
   app.get('/api/projects/:id/scenes/:sceneId/accepted-assets', async (req) => {
     const { id, sceneId } = req.params as { id: string; sceneId: string };
@@ -184,92 +219,6 @@ export async function createApp(options: {
     const { project, scene } = await sceneOf(req);
     return ok(await workflowStatus(project, scene));
   });
-  // An owner-clicked card action is checked against freshly read state.
-  app.post('/api/projects/:id/scenes/:sceneId/card-action', async (req) => {
-    const { action } = z.object({ action: z.string().max(40) }).parse(req.body);
-    const { project, scene } = await sceneOf(req);
-    return ok(await checkCardAction(project, scene, action));
-  });
-  // The owner's authority over a required selection. Only the browser session
-  // may use it: it needs the owner cookie, which the CLI token cannot supply.
-  app.post(
-    '/api/projects/:id/scenes/:sceneId/owner-resolution',
-    async (req) => {
-      const ownerCookie =
-        /(?:^|;\s*)scene_loom_owner=([a-f0-9]+)/.exec(
-          req.headers.cookie ?? '',
-        )?.[1] ?? '';
-      if (
-        !req.headers.origin ||
-        req.headers.authorization ||
-        req.headers['sec-fetch-site'] === 'none' ||
-        !ownerEqual(ownerCookie)
-      )
-        fail(
-          'OWNER_ONLY',
-          'Only the owner can resolve a selection, from the Scene Loom card.',
-          403,
-        );
-      const body = z
-        .strictObject({
-          name: z.string().trim().min(1).max(8000),
-          source: Model.optional(),
-          reason: z.string().trim().min(1).max(8000).optional(),
-        })
-        .parse(req.body);
-      const { project, scene } = await sceneOf(req);
-      const state = orchestrationState(
-        scene.rehearsalEvents,
-        project.rehearsalInputRevision ?? project.contentRevision,
-      );
-      const entry = state.sync?.entries.find(
-        (item) => nameKey(item.name) === nameKey(body.name),
-      );
-      if (!state.sync || !state.current || !entry)
-        fail(
-          'STALE_REHEARSAL',
-          'This selection is not in the current manifest. Reload the card.',
-          409,
-        );
-      // Default to the revision the owner already pinned for this selection.
-      // The owner's own pin is used only if Foundry confirms it right now;
-      // otherwise this records a waiver without a source.
-      const source =
-        body.source ??
-        (entry.pinnedSource &&
-        (await sourceIsAccepted(entry.pinnedSource).catch(() => false))
-          ? entry.pinnedSource
-          : undefined);
-      const eventId = `owner-${randomUUID()}`;
-      return ok(
-        await store.apply({
-          schemaVersion: 1,
-          projectId: project.id,
-          requestId: eventId,
-          expectedContentRevision: project.contentRevision,
-          operations: [
-            {
-              type: 'rehearsal.record',
-              id: scene.id,
-              afterEventId: scene.rehearsalEvents?.at(-1)?.eventId ?? null,
-              event: {
-                kind: 'orchestration',
-                eventId,
-                record: {
-                  stage: 'owner-resolution',
-                  syncId: state.sync.eventId,
-                  name: entry.name,
-                  ...(source ? { source } : {}),
-                  prior: entry,
-                  ...(body.reason ? { reason: body.reason } : {}),
-                },
-              },
-            },
-          ],
-        }),
-      );
-    },
-  );
   app.post('/api/projects/:id/assets', async (req) => {
     // Local file import is a trusted CLI capability, never a browser capability.
     if (
@@ -288,20 +237,6 @@ export async function createApp(options: {
     if ((req.body as { projectId?: string })?.projectId !== id)
       fail('PROJECT_MISMATCH', 'Route and batch project IDs differ.');
     const batch = Batch.parse(req.body);
-    if (
-      batch.operations.some(
-        (op) =>
-          op.type === 'rehearsal.record' &&
-          op.event.kind === 'orchestration' &&
-          (op.event.record.stage === 'decision' ||
-            op.event.record.stage === 'owner-resolution'),
-      )
-    )
-      fail(
-        'OWNER_DECISION_REQUIRED',
-        'Agents cannot record plan decisions or resolve selections for the owner. The owner resolves a selection from the Scene Loom card.',
-        403,
-      );
     return ok(
       await store.apply(
         batch,
@@ -309,7 +244,13 @@ export async function createApp(options: {
       ),
     );
   });
+  app.post('/api/projects/:id/development/decision', async (req) => {
+    requireOwner(req);
+    const id = Id.parse((req.params as { id: string }).id);
+    return ok(await store.ownerDecision(id, req.body));
+  });
   app.put('/api/projects/:id/settings', async (req) => {
+    requireOwner(req);
     await store.settings((req.params as { id: string }).id, req.body);
     return ok(null);
   });

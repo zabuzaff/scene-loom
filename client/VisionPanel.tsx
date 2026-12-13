@@ -75,12 +75,10 @@ export function VisionPanel({
   project,
   close,
   copy,
-  copySuggestions,
 }: {
   project: ProjectData;
   close: () => void;
   copy: () => void;
-  copySuggestions?: () => void;
 }) {
   const closeButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -110,12 +108,36 @@ export function VisionPanel({
         </button>
       </div>
       <p className="vision-project-name">{project.title}</p>
-      <button className="primary-button" onClick={copy}>
-        {vision ? 'Copy refine vision prompt' : 'Copy define vision prompt'}
-        <ArrowUpRight size={16} />
-      </button>
+      {!project.archived && (
+        <button className="primary-button" onClick={copy}>
+          {vision ? 'Copy refine vision prompt' : 'Copy define vision prompt'}
+          <ArrowUpRight size={16} />
+        </button>
+      )}
       {project.designDirection && (
         <DesignDirectionSection direction={project.designDirection} />
+      )}
+      {!!project.assetSuggestions?.length && (
+        <details>
+          <summary>Historical asset suggestions</summary>
+          {project.assetSuggestions.map((suggestion) => (
+            <section key={suggestion.id}>
+              <h3>{suggestion.name}</h3>
+              <p>{suggestion.description}</p>
+              <p>{suggestion.explanation}</p>
+              <p>Scenes: {suggestion.sceneIds.join(', ')}</p>
+              {suggestion.retired && <p>Retired</p>}
+              {suggestion.result && (
+                <p>
+                  <code>
+                    {suggestion.result.libraryId} / {suggestion.result.assetId}{' '}
+                    / {suggestion.result.revisionId}
+                  </code>
+                </p>
+              )}
+            </section>
+          ))}
+        </details>
       )}
       {!vision ? (
         <p>
@@ -141,14 +163,6 @@ export function VisionPanel({
                 src={`/api/projects/${project.id}/assets/${vision.visualizationAssetId}`}
                 alt={vision.visualDirection || 'Approved project visualization'}
               />
-            </section>
-          )}
-          {copySuggestions && (
-            <section>
-              <button className="primary-button" onClick={copySuggestions}>
-                Copy asset suggestion prompt
-                <ArrowUpRight size={16} />
-              </button>
             </section>
           )}
           {sections.map(([key, label]) =>
