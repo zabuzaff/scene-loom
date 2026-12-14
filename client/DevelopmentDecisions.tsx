@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { ProjectData } from '../shared/schema';
 import { api } from './api';
+import { Button } from '@/components/ui/button';
 
 function useDecision(projectId: string) {
   const [saving, setSaving] = useState(false);
@@ -54,26 +55,34 @@ export function PlanEditDecision({ project }: { project: ProjectData }) {
         ))}
       </ul>
       <p>Slices to recheck: {names.length ? names.join(', ') : 'none'}</p>
-      <p>Approving keeps Ready without a new independent review.</p>
-      <button
-        type="button"
-        disabled={saving}
-        onClick={() =>
-          void decide({ type: 'minor-edit.approve', proposalId: proposal.id })
-        }
-      >
-        Approve minor edit
-      </button>
-      <button
-        type="button"
-        disabled={saving}
-        onClick={() =>
-          void decide({ type: 'minor-edit.reject', proposalId: proposal.id })
-        }
-      >
-        Reject
-      </button>
-      {error && <p role="alert">{error}</p>}
+      <p className="decision-note">
+        Approving keeps Ready without a new independent review.
+      </p>
+      <div className="decision-actions">
+        <Button
+          variant="primary"
+          disabled={saving}
+          onClick={() =>
+            void decide({ type: 'minor-edit.approve', proposalId: proposal.id })
+          }
+        >
+          Approve minor edit
+        </Button>
+        <Button
+          variant="ghost"
+          disabled={saving}
+          onClick={() =>
+            void decide({ type: 'minor-edit.reject', proposalId: proposal.id })
+          }
+        >
+          Reject
+        </Button>
+      </div>
+      {error && (
+        <p className="decision-error" role="alert">
+          {error}
+        </p>
+      )}
     </section>
   );
 }
@@ -112,8 +121,10 @@ export function WaiveChecks(target: {
       }}
     >
       <label>
-        Checks being skipped
+        <span>Checks being skipped</span>
         <textarea
+          rows={2}
+          placeholder="Which checks, e.g. the whole-host CPU gate"
           required
           maxLength={500}
           value={check}
@@ -121,22 +132,32 @@ export function WaiveChecks(target: {
         />
       </label>
       <label>
-        Reason
+        <span>Reason</span>
         <textarea
+          rows={3}
+          placeholder="Why it is fine to move on without them"
           required
           maxLength={2000}
           value={reason}
           onChange={(event) => setReason(event.target.value)}
         />
       </label>
-      <p>Recorded as skipped, not passed. Later slices can start.</p>
-      <button type="submit" disabled={saving}>
-        Accept with skips
-      </button>
-      <button type="button" onClick={() => setOpen(false)}>
-        Cancel
-      </button>
-      {error && <p role="alert">{error}</p>}
+      <p className="decision-note">
+        Recorded as skipped, not passed. Later slices can start.
+      </p>
+      <div className="decision-actions">
+        <Button type="submit" variant="primary" disabled={saving}>
+          Accept with skips
+        </Button>
+        <Button variant="ghost" onClick={() => setOpen(false)}>
+          Cancel
+        </Button>
+      </div>
+      {error && (
+        <p className="decision-error" role="alert">
+          {error}
+        </p>
+      )}
     </form>
   );
 }
