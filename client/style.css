@@ -1496,3 +1496,340 @@ button[data-copied='true']:is(:hover, :focus-visible):not(:disabled) {
   min-height: 40px;
   overflow: auto;
 }
+
+/* Mockup layer */
+.view-switch {
+  display: inline-flex;
+  flex: none;
+  padding: 3px;
+  gap: 2px;
+  border-radius: 100px;
+  background: var(--glass);
+  box-shadow:
+    inset 0 0 0 1px var(--edge),
+    inset 0 1px var(--edge-top);
+}
+.view-switch button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 0 11px;
+  border-radius: 100px;
+  font-size: 12.5px;
+  color: var(--soft);
+  transition:
+    background-color 0.2s var(--ease),
+    color 0.2s var(--ease);
+}
+.view-switch button:hover {
+  color: var(--text);
+}
+.view-switch button[aria-pressed='true'] {
+  color: var(--text);
+  background: rgb(171 188 255 / 21%);
+  box-shadow: inset 0 0 0 1px rgb(171 188 255 / 35%);
+}
+.mockup-bar {
+  position: absolute;
+  z-index: 5;
+  top: 14px;
+  left: var(--pad);
+  max-width: calc(100% - 2 * var(--pad) - 190px);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.device-chips {
+  display: inline-flex;
+  padding: 3px;
+  gap: 2px;
+  border-radius: 100px;
+  background: var(--glass-strong);
+  backdrop-filter: blur(20px) saturate(1.2);
+  box-shadow: inset 0 0 0 1px var(--edge);
+}
+.device-chips button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 0 11px;
+  border-radius: 100px;
+  font-size: 12.5px;
+  color: var(--soft);
+}
+.device-chips button[aria-pressed='true'] {
+  color: var(--text);
+  background: rgb(171 188 255 / 21%);
+  box-shadow: inset 0 0 0 1px rgb(171 188 255 / 35%);
+}
+.mockup-status {
+  min-height: 30px;
+  padding: 0 11px 0 9px;
+  background-color: color-mix(
+    in srgb,
+    var(--glass-strong) 85%,
+    var(--tone) 15%
+  );
+  backdrop-filter: blur(20px) saturate(1.2);
+}
+.mockup-gaps {
+  padding: 4px 10px;
+  border-radius: 100px;
+  background: var(--glass-strong);
+  backdrop-filter: blur(20px) saturate(1.2);
+  box-shadow: inset 0 0 0 1px var(--edge);
+  font-size: 12px;
+  color: var(--soft);
+}
+
+.mockup-card {
+  width: 300px;
+  height: 420px;
+  display: flex;
+  flex-direction: column;
+  cursor: pointer;
+  transition: opacity 0.3s;
+}
+.mockup-card[data-dimmed='true'] {
+  opacity: 0.5;
+}
+.mockup-card[data-update='new'] {
+  animation: scene-born 1.1s var(--spring);
+}
+.mockup-stage {
+  flex: none;
+  height: 356px;
+  display: grid;
+  place-items: center;
+}
+.mockup-frame {
+  position: relative;
+  border-radius: 18px;
+  background: var(--glass);
+  box-shadow:
+    inset 0 0 0 1px var(--edge-top),
+    0 14px 30px rgb(0 0 0 / 30%);
+  transition:
+    transform 0.4s var(--spring),
+    box-shadow 0.3s;
+}
+.mockup-card:not([data-open='true']):hover .mockup-frame {
+  transform: translateY(-4px);
+}
+.mockup-card:is([data-open='true'], [data-selected='true']) .mockup-frame {
+  box-shadow:
+    0 0 0 1.5px var(--accent),
+    0 0 0 5px rgb(171 188 255 / 14%),
+    0 18px 38px rgb(0 0 0 / 32%);
+}
+.mockup-image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  object-fit: fill;
+}
+.mockup-frame[data-empty] {
+  background: rgb(255 255 255 / 3%);
+  box-shadow: none;
+  border: 1.5px dashed rgb(255 255 255 / 22%);
+}
+.mockup-placeholder {
+  height: 100%;
+  display: grid;
+  place-items: center;
+  padding: 12px;
+  text-align: center;
+  font-size: 12.5px;
+  color: var(--faint);
+}
+.mockup-hotspot {
+  position: absolute;
+  padding: 0;
+  border-radius: 6px;
+  cursor: pointer;
+  background: transparent;
+  box-shadow:
+    inset 0 0 0 1.5px rgb(255 255 255 / 40%),
+    0 0 0 1px rgb(0 0 0 / 30%);
+  transition:
+    box-shadow 0.2s var(--ease),
+    background-color 0.2s var(--ease);
+}
+.mockup-hotspot:is(:hover, :focus-visible) {
+  background: rgb(171 188 255 / 14%);
+  box-shadow:
+    inset 0 0 0 2px var(--accent),
+    0 0 0 4px rgb(171 188 255 / 16%);
+}
+.mockup-hotspot[data-static] {
+  cursor: inherit;
+  pointer-events: none;
+}
+.mockup-hotspot b {
+  position: absolute;
+  top: -9px;
+  left: -9px;
+  min-width: 18px;
+  height: 18px;
+  display: grid;
+  place-items: center;
+  border-radius: 100px;
+  font: 500 10.5px var(--font-mono);
+  color: var(--on-accent);
+  background: var(--accent);
+}
+.mockup-caption {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 6px 0;
+  height: 64px;
+  overflow: hidden;
+}
+.mockup-caption .scene-number {
+  padding-top: 3px;
+  min-width: 22px;
+}
+.mockup-caption h2 {
+  flex: 1;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font: 500 15px/1.3 var(--font-ui);
+}
+.mockup-caption .icon-button {
+  width: 28px;
+  height: 28px;
+  margin-top: -4px;
+}
+.mockup-caption svg {
+  transition: transform 0.35s var(--spring);
+}
+.mockup-caption svg.rotated {
+  transform: rotate(180deg);
+  color: var(--accent);
+}
+.mockup-edge-unwired .react-flow__edge-path {
+  stroke-dasharray: 4 6;
+  opacity: 0.55;
+}
+.story-edge-label[data-unwired] {
+  color: var(--waiting);
+  background: transparent;
+  backdrop-filter: none;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 18%);
+}
+.mockup-details {
+  gap: 20px;
+}
+.mockup-device {
+  display: grid;
+  gap: 10px;
+}
+.mockup-device-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px 22px;
+}
+.mockup-device-side {
+  display: grid;
+  flex: 1 1 220px;
+  gap: 14px;
+  min-width: 0;
+}
+.mockup-shot {
+  position: relative;
+  display: block;
+  flex: none;
+  max-width: 100%;
+  width: min(100%, max(200px, calc(48dvh * var(--ratio))));
+  aspect-ratio: var(--ratio);
+  border-radius: 18px;
+  box-shadow:
+    inset 0 0 0 1px var(--edge-top),
+    0 14px 30px rgb(0 0 0 / 30%);
+}
+.mockup-shot img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  object-fit: fill;
+}
+.mockup-hotspot-list,
+.mockup-unwired {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.mockup-hotspot-list {
+  counter-reset: hotspot;
+}
+.mockup-hotspot-list li,
+.mockup-unwired li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  color: var(--soft);
+}
+.mockup-hotspot-list li::before {
+  counter-increment: hotspot;
+  content: counter(hotspot);
+  min-width: 18px;
+  font: 500 11px var(--font-mono);
+  color: var(--accent);
+}
+.mockup-hotspot-list strong {
+  color: var(--text);
+  font-weight: 500;
+}
+.unwired-pill {
+  padding: 1px 8px;
+  border-radius: 100px;
+  font-size: 11px;
+  color: var(--waiting);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 18%);
+}
+.mockup-confirm {
+  display: grid;
+  gap: 8px;
+  margin: 2px 0 4px;
+  padding: 10px;
+  border-radius: 10px;
+  background: rgb(255 255 255 / 6%);
+  box-shadow: inset 0 0 0 1px var(--edge);
+}
+.mockup-confirm p {
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--soft);
+}
+.mockup-confirm div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+@media (max-width: 760px) {
+  .view-switch button span {
+    display: none;
+  }
+  .view-switch button {
+    padding: 0 9px;
+  }
+  .mockup-gaps {
+    display: none;
+  }
+  .mockup-bar {
+    top: 10px;
+    left: 12px;
+    max-width: calc(100% - 76px);
+  }
+}

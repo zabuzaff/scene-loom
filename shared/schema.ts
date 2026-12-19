@@ -75,7 +75,7 @@ export const Connection = z.strictObject({
   targetSceneId: Id,
   label: z.string().max(200).optional(),
 });
-const AssetKind = z.enum(['project-image', 'visualization']);
+const AssetKind = z.enum(['project-image', 'visualization', 'mockup']);
 export const Asset = z.strictObject({
   id: Id,
   path: z.string(),
@@ -183,6 +183,49 @@ const AssetSuggestion = AssetSuggestionDraft.extend({
     libraryVersion: z.number().int().nonnegative().optional(),
   }).optional(),
 });
+// Mockup layer: one screen per scene and device, with hotspots that bind a
+// region of the screen to an existing storyboard connection. Fractions are of
+// the image. Agents write devices and screens; only the owner writes approval.
+export const Device = z.strictObject({
+  id: Id,
+  name: z.string().trim().min(1).max(80),
+  width: z.number().int().min(200).max(4000),
+  height: z.number().int().min(200).max(4000),
+});
+export const Hotspot = z.strictObject({
+  id: Id,
+  label: z.string().trim().min(1).max(120),
+  x: z.number().finite().min(0).max(1),
+  y: z.number().finite().min(0).max(1),
+  width: z.number().finite().min(0).max(1),
+  height: z.number().finite().min(0).max(1),
+  connectionId: Id,
+});
+export const MockupScreen = z.strictObject({
+  id: Id,
+  sceneId: Id,
+  deviceId: Id,
+  assetId: Id,
+  note: z.string().max(2000).optional(),
+  hotspots: z.array(Hotspot).max(50),
+});
+export const MockupApproval = z.strictObject({
+  approvedAt: z.iso.datetime(),
+  contentRevision: z.number().int().nonnegative(),
+  basis: z.string().min(1).max(64),
+});
+export const Mockups = z.strictObject({
+  devices: z.array(Device).max(6),
+  screens: z.array(MockupScreen).max(2000),
+  approval: MockupApproval.optional(),
+});
+export const MockupApprovalRequest = z.strictObject({
+  expectedContentRevision: z.number().int().nonnegative(),
+  basis: z.string().min(1).max(64),
+});
+export type MockupsData = z.infer<typeof Mockups>;
+export type DeviceData = z.infer<typeof Device>;
+export type MockupScreenData = z.infer<typeof MockupScreen>;
 export const Project = z.strictObject({
   schemaVersion: z.literal(1),
   id: Id,
@@ -198,6 +241,7 @@ export const Project = z.strictObject({
   meshFoundryEnabled: z.boolean().optional(),
   assetSuggestions: z.array(AssetSuggestion).optional(),
   development: Development.optional(),
+  mockups: Mockups.optional(),
   scenes: z.array(Scene),
   connections: z.array(Connection),
   assets: z.record(Id, Asset),
@@ -247,6 +291,13 @@ export const Operation = z.discriminatedUnion('type', [
     report: SceneStatusReport,
   }),
   z.strictObject({ type: z.literal('scene.delete'), id: Id }),
+  z.strictObject({ type: z.literal('mockup.device.set'), device: Device }),
+  z.strictObject({ type: z.literal('mockup.device.delete'), id: Id }),
+  z.strictObject({
+    type: z.literal('mockup.screen.set'),
+    screen: MockupScreen,
+  }),
+  z.strictObject({ type: z.literal('mockup.screen.delete'), id: Id }),
   z.strictObject({
     type: z.literal('connection.create'),
     connection: Connection,

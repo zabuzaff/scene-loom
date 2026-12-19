@@ -13,6 +13,7 @@ A personal local studio for seeing, understanding, and evolving software storybo
 5. Pan, zoom, fit the canvas, drag cards, and open scene details. Positions persist.
 6. Use Edit to revise the exact scene with a Loom agent. Use Continue in Rehearsal to draft that scene with a Rehearsal builder.
 7. To explore a storyboard revamp separately, create a named copy first.
+8. Interface projects can add a mockup layer on the same storyboard, after the storyboard and before development planning. Use Copy mockup prompt; the agent renders one screen per scene per device and wires hotspots to connections. Review the Mockups view and approve it as the owner. An approved set replaces open-ended design research in planning; draft mockups stay illustrative.
 
 ## Content and interaction
 

@@ -25,6 +25,7 @@ import {
 import { SceneGates } from './scene-gates.js';
 import type { DevelopmentMode } from '../shared/development-mode.js';
 import { BaselineName } from '../shared/storyboard.js';
+import { mockupBasis } from '../shared/mockups.js';
 import {
   Id,
   Project,
@@ -37,6 +38,7 @@ import {
   ProjectSettings,
   Restore,
   Viewport,
+  MockupApprovalRequest,
   type ProjectData,
   type BatchData,
   type AssetKind,
@@ -410,6 +412,10 @@ export class Store extends EventEmitter {
           }) => scene,
         ),
         development: undefined,
+        // Copies keep the screens and wires; approval is the owner's per storyboard.
+        mockups: source.mockups
+          ? { devices: source.mockups.devices, screens: source.mockups.screens }
+          : undefined,
         rehearsalInputRevision: 0,
         sceneInputRevisions: undefined,
         contentRevision: 0,
@@ -506,7 +512,7 @@ export class Store extends EventEmitter {
         );
       const assetKind = existingKind ?? kind;
       if (
-        assetKind === 'visualization' &&
+        (assetKind === 'visualization' || assetKind === 'mockup') &&
         p.scenes.some(
           (scene) =>
             scene.mainAssetId === assetId ||
@@ -688,6 +694,7 @@ export class Store extends EventEmitter {
           priorScene?.supportingAssetIds.includes(id);
         if (
           asset.kind === 'visualization' ||
+          asset.kind === 'mockup' ||
           (previous && !alreadyAttached && asset.kind !== 'project-image')
         )
           fail(
@@ -708,6 +715,97 @@ export class Store extends EventEmitter {
           'Create its scenes or explicitly delete the incident connection in this batch.',
           c.id,
         );
+    await this.validateMockups(p, checkImage, visualizationId);
+  }
+  private async validateMockups(
+    p: State,
+    checkImage: (
+      id: string,
+      owner: string,
+      sceneId?: string,
+    ) => Promise<State['assets'][string]>,
+    visualizationId: string | undefined,
+  ) {
+    const { devices = [], screens = [] } = p.mockups ?? {};
+    const unique = (ids: string[]) => new Set(ids).size === ids.length;
+    if (!unique(devices.map((d) => d.id)) || !unique(screens.map((s) => s.id)))
+      fail('DUPLICATE_ID', 'Device and screen IDs must be unique.');
+    if (!unique(screens.map((s) => `${s.sceneId}:${s.deviceId}`)))
+      fail(
+        'DUPLICATE_SCREEN',
+        'A scene has at most one screen per device.',
+        400,
+        'Replace the existing screen instead of adding a second one.',
+      );
+    const sceneIds = new Set(p.scenes.map((s) => s.id));
+    const deviceIds = new Set(devices.map((d) => d.id));
+    const connections = new Map(p.connections.map((c) => [c.id, c]));
+    const dangling = (message: string, location: string): never =>
+      fail(
+        'DANGLING_MOCKUP',
+        message,
+        400,
+        'Delete or re-set the dependent screens in the same batch.',
+        location,
+      );
+    for (const screen of screens) {
+      if (!sceneIds.has(screen.sceneId))
+        dangling(`Screen ${screen.id} belongs to a missing scene.`, screen.id);
+      if (!deviceIds.has(screen.deviceId))
+        dangling(`Screen ${screen.id} uses a missing device.`, screen.id);
+      if (screen.assetId === visualizationId)
+        fail(
+          'VISION_IMAGE_IN_MOCKUP',
+          'The approved visualization belongs to Project Vision.',
+          400,
+          'Import the screen image with kind mockup.',
+          screen.id,
+        );
+      const asset = await checkImage(
+        screen.assetId,
+        `Screen ${screen.id}`,
+        screen.sceneId,
+      );
+      if (asset.kind !== 'mockup' && asset.kind !== 'project-image')
+        fail(
+          'INVALID_ASSET_KIND',
+          `Screen ${screen.id} requires an image imported with kind mockup.`,
+          400,
+          'Import the screen image with kind mockup, then use the returned asset ID.',
+          screen.id,
+        );
+      if (!unique(screen.hotspots.map((h) => h.id)))
+        fail(
+          'DUPLICATE_ID',
+          `Hotspot IDs must be unique within screen ${screen.id}.`,
+          400,
+          undefined,
+          screen.id,
+        );
+      for (const h of screen.hotspots) {
+        if (
+          h.x >= 1 ||
+          h.y >= 1 ||
+          h.width <= 0 ||
+          h.height <= 0 ||
+          h.x + h.width > 1 + 1e-9 ||
+          h.y + h.height > 1 + 1e-9
+        )
+          fail(
+            'INVALID_HOTSPOT',
+            `Hotspot ${h.id} on screen ${screen.id} lies outside the image.`,
+            400,
+            'Use fractions of the image: 0 <= x, y < 1, width and height above 0, and x + width and y + height at most 1.',
+            screen.id,
+          );
+        const connection = connections.get(h.connectionId);
+        if (!connection || connection.sourceSceneId !== screen.sceneId)
+          dangling(
+            `Hotspot ${h.id} must use a connection that leaves scene ${screen.sceneId}.`,
+            screen.id,
+          );
+      }
+    }
   }
   private async snapshot(p: State) {
     const id = `${Date.now()}_${randomUUID()}.json`;
@@ -757,7 +855,10 @@ export class Store extends EventEmitter {
       const statusOnly =
         batch.operations.length === 1 &&
         batch.operations[0].type === 'scene.status.record';
-      const workflowOnly = developmentOnly || statusOnly;
+      const mockupOnly = batch.operations.every((op) =>
+        op.type.startsWith('mockup.'),
+      );
+      const workflowOnly = developmentOnly || statusOnly || mockupOnly;
       if (
         !statusOnly &&
         batch.operations.some((op) => op.type === 'scene.status.record')
@@ -992,6 +1093,42 @@ export class Store extends EventEmitter {
           if (!next.storyboard) next.title = op.vision.name;
           continue;
         }
+        if (
+          op.type === 'mockup.device.set' ||
+          op.type === 'mockup.device.delete' ||
+          op.type === 'mockup.screen.set' ||
+          op.type === 'mockup.screen.delete'
+        ) {
+          const mockups = (next.mockups ??= { devices: [], screens: [] });
+          const upsert = <T extends { id: string }>(list: T[], item: T) => {
+            const at = list.findIndex(({ id }) => id === item.id);
+            if (at < 0) list.push(item);
+            else list[at] = item;
+          };
+          const remove = <T extends { id: string }>(list: T[], id: string) => {
+            const at = list.findIndex((item) => item.id === id);
+            if (at < 0)
+              fail(
+                'NOT_FOUND',
+                `${id} does not exist.`,
+                404,
+                'Read current project state.',
+                `operations.${index}`,
+              );
+            return list.splice(at, 1)[0];
+          };
+          if (op.type === 'mockup.device.set')
+            upsert(mockups.devices, op.device);
+          else if (op.type === 'mockup.device.delete')
+            remove(mockups.devices, op.id);
+          else if (op.type === 'mockup.screen.set') {
+            const prior = mockups.screens.find((s) => s.id === op.screen.id);
+            if (prior) affected.add(prior.sceneId);
+            upsert(mockups.screens, op.screen);
+            affected.add(op.screen.sceneId);
+          } else affected.add(remove(mockups.screens, op.id).sceneId);
+          continue;
+        }
         const sceneOp = op.type.startsWith('scene.');
         const list = (sceneOp ? next.scenes : next.connections) as Array<
           Record<string, unknown> & { id: string }
@@ -1060,6 +1197,12 @@ export class Store extends EventEmitter {
           }
           next.positions[op.scene.id] = point;
         }
+      if (
+        next.mockups &&
+        !next.mockups.devices.length &&
+        !next.mockups.screens.length
+      )
+        delete next.mockups;
       await this.validate(next, this.folder(p.id), p);
       const result: MutationResult = {
         success: true,
@@ -1225,6 +1368,48 @@ export class Store extends EventEmitter {
         ...new Set(development.plan.slices.flatMap((s) => s.sceneIds)),
       ];
       this.emit('change', { projectId: id, kind: 'content', affectedIds });
+      return { contentRevision: next.contentRevision };
+    });
+  }
+  async approveMockups(id: string, input: unknown) {
+    return this.serial(async () => {
+      const { expectedContentRevision, basis } =
+        MockupApprovalRequest.parse(input);
+      const p = await this.loadActive(id);
+      if (!p.mockups?.screens.length)
+        fail('STALE_MOCKUPS', 'There are no mockup screens to approve.', 409);
+      if (
+        p.contentRevision !== expectedContentRevision ||
+        mockupBasis(p) !== basis
+      )
+        fail(
+          'STALE_MOCKUPS',
+          'The mockups changed. Review them again before approving.',
+          409,
+        );
+      const next: State = structuredClone(p);
+      next.contentRevision++;
+      // An approval is workflow state: storyboard inputs stay current.
+      next.rehearsalInputRevision =
+        p.rehearsalInputRevision ?? p.contentRevision;
+      next.updatedAt = new Date().toISOString();
+      next.mockups = {
+        ...p.mockups,
+        approval: {
+          approvedAt: next.updatedAt,
+          contentRevision: next.contentRevision,
+          basis,
+        },
+      };
+      await this.validate(next, this.folder(p.id), p);
+      await this.snapshot(p);
+      await atomicWrite(join(this.folder(p.id), 'project.json'), next);
+      await this.prune(p.id).catch(() => {});
+      this.emit('change', {
+        projectId: id,
+        kind: 'content',
+        affectedIds: [],
+      });
       return { contentRevision: next.contentRevision };
     });
   }

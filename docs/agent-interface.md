@@ -41,7 +41,7 @@ npm --silent run cli -- asset import PROJECT_ID /absolute/asset-input.json
 
 Project input: `{ "id": "my_game", "title": "My game" }`. ID is optional on creation; keep the returned ID.
 
-Asset input: `{ "path": "/absolute/local/image.png", "kind": "project-image" }`. Use `project-image` for verified screenshots and actual project assets. Use `visualization` for creative visualizations. New scene attachments require `project-image`, and new Project Vision image references require `visualization`. Imports without a kind remain unclassified until reimported with an explicit kind. Existing attachments can stay in place. The service enforces the declared kind, which callers must supply accurately. Use static PNG, JPEG, WebP, or AVIF, at most 30 MB and 40 million pixels. The service decodes the image, owns its copies, generates a thumbnail, and returns an asset ID. SVG and animated images are rejected. Reimporting the same bytes returns the existing ID and repairs missing derived files. Once classified, an image cannot be reimported with a conflicting kind in the same storyboard. Main and supporting images are optional. Every referenced image must be imported.
+Asset input: `{ "path": "/absolute/local/image.png", "kind": "project-image" }`. Use `project-image` for verified screenshots and actual project assets. Use `visualization` for creative visualizations and `mockup` for screens of the mockup layer. New scene attachments require `project-image`, new Project Vision image references require `visualization`, and a mockup screen takes `mockup` or `project-image`. A `mockup` image can never be a scene attachment or the vision image. Imports without a kind remain unclassified until reimported with an explicit kind. Existing attachments can stay in place. The service enforces the declared kind, which callers must supply accurately. Use static PNG, JPEG, WebP, or AVIF, at most 30 MB and 40 million pixels. The service decodes the image, owns its copies, generates a thumbnail, and returns an asset ID. SVG and animated images are rejected. Reimporting the same bytes returns the existing ID and repairs missing derived files. Once classified, an image cannot be reimported with a conflicting kind in the same storyboard. Main and supporting images are optional. Every referenced image must be imported.
 
 Import all needed images before reading the revision and preparing a batch. Import updates the asset manifest but does not advance the storyboard content revision. Exact supplied bytes are retained as `.source`; normalized display copies are WebP. The viewer's full-image link opens the full-resolution display copy.
 
@@ -216,6 +216,64 @@ Projects with a new frontend surface can carry an optional project-level `design
   }
 }
 ```
+
+## Mockup layer
+
+Interface projects can add static screens after the storyboard and before development planning, on the same storyboard (no copy). The studio's Mockups view shows each scene as its screen on one device at a time, and draws wires from **hotspots**: named regions of a screen, each bound to an existing connection. Games normally skip it. The owner approves the set in the studio; until then mockups are illustrative.
+
+Import each screen image with kind `mockup`, rendered at its device's exact aspect ratio, then publish devices and screens in a batch. Hotspot rectangles are fractions of the image.
+
+```json
+{
+  "type": "mockup.device.set",
+  "device": { "id": "phone", "name": "Phone", "width": 390, "height": 844 }
+}
+```
+
+```json
+{
+  "type": "mockup.screen.set",
+  "screen": {
+    "id": "home-phone",
+    "sceneId": "home",
+    "deviceId": "phone",
+    "assetId": "asset_imported",
+    "note": "Optional note, up to 2000 characters.",
+    "hotspots": [
+      {
+        "id": "tones-tab",
+        "label": "Tones tab",
+        "x": 0.05,
+        "y": 0.88,
+        "width": 0.3,
+        "height": 0.1,
+        "connectionId": "home-tones"
+      }
+    ]
+  }
+}
+```
+
+| Operation              | Fields                                                                                                                   |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `mockup.device.set`    | `device` (`id`, `name` 1-80 characters, `width` and `height` 200-4000 logical pixels). Upserts by ID. At most 6 devices. |
+| `mockup.device.delete` | `id`. Fails with `DANGLING_MOCKUP` while screens use the device, unless they are deleted in the same batch.              |
+| `mockup.screen.set`    | `screen`. Upserts the whole screen, hotspots included, by ID. At most 2000 screens and 50 hotspots per screen.           |
+| `mockup.screen.delete` | `id`.                                                                                                                    |
+
+Validation covers the whole resulting model:
+
+- IDs are unique (`DUPLICATE_ID`); a scene has at most one screen per device (`DUPLICATE_SCREEN`).
+- A screen's scene, device and image must exist. The image has kind `mockup` or `project-image` (`INVALID_ASSET_KIND`) and is never the Project Vision image (`VISION_IMAGE_IN_MOCKUP`).
+- A hotspot lies inside the image: `0 <= x, y < 1`, width and height above 0, `x + width <= 1`, `y + height <= 1` (`INVALID_HOTSPOT`).
+- A hotspot's connection exists and leaves the screen's scene. Deleting a scene that has screens, deleting a connection a hotspot uses, patching such a connection's source away, or deleting a device that has screens fails with `DANGLING_MOCKUP`; delete or re-set the dependent screens in the same batch.
+- Connections without a hotspot are not errors. The studio reports them as unwired paths, and scene and device pairs without a screen as missing screens.
+
+A batch can mix mockup operations with scene and connection operations, so an agent can add a missing connection and the hotspot that uses it atomically. Mockup operations add the screen's scene ID to `affectedIds`. A batch with only mockup operations is workflow-only: it advances `contentRevision` but not `rehearsalInputRevision`, and mockups are not part of the per-scene input hash. A named storyboard copy keeps the devices and screens and drops the approval.
+
+**Approval is owner-only.** The studio's Project prompts menu has Approve mockups, which calls `POST /api/projects/:id/mockups/approval` with `{ expectedContentRevision, basis }` from the owner's browser session. No batch operation can write the approval, the CLI cannot approve, and a chat message is never approval. The status is `draft` without an approval, `approved` while the approval matches the current devices, screens, hotspots and connection endpoints, and `changed` after any later edit. Re-run the approval after changes. The server answers 409 `STALE_MOCKUPS` for a stale revision or basis or when there are no screens.
+
+Prompts. **Copy mockup prompt** (Project prompts) asks an agent to run the three design research lanes, write three candidate directions, record the choice with `project.design-direction.set`, ask which devices matter, render and import one screen per scene per device, publish devices, screens and hotspots (adding connections or scenes the screens prove missing), dry-run, apply, and report gaps. **Copy mockup revision prompt** (scene dialog in the Mockups view) revises one scene's screens. The plan prompt depends on the status. With `approved` mockups it replaces the design research and design direction guidance: the planner opens every approved screen at full resolution, treats layout, hierarchy, controls and hotspot paths as confirmed requirements, carries the recorded design direction into the repository design brief and Impeccable contract, researches only what the mockups leave out (motion, loading, empty, error and permission states, accessibility, responsive breakpoints), and gives each hotspot path an acceptance check. With `draft` or `changed` mockups the guidance is unchanged and says the mockups are illustrative. The review prompt also checks that every screen maps to a slice and every hotspot path has an acceptance check, and the develop and continue prompts treat approved screens as the visual baseline for their scenes, opened at full resolution.
 
 ## Mesh Foundry handoff
 

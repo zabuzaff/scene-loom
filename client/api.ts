@@ -3,12 +3,14 @@ import type {
   EffectiveEntry,
   OrchestrationAction,
 } from '../shared/orchestration';
+import { mockupStatus } from '../shared/mockups';
 import type { ApiError, ProjectData, SceneData } from '../shared/schema';
 import { BaselineName } from '../shared/storyboard';
 type PromptProject = Pick<
   ProjectData,
   'id' | 'title' | 'storyboard' | 'development'
->;
+> &
+  Partial<Pick<ProjectData, 'mockups' | 'connections' | 'scenes'>>;
 export class RequestError extends Error {
   constructor(public detail: ApiError) {
     super(detail.message);
@@ -82,6 +84,63 @@ ${storyboardImageGuidance}
 
 Requested changes (optional; if blank, use your creative judgment): `;
 }
+const mockupGuidance = `Mockups are static images of each screen, one per scene per device, with hotspots that bind a control on the screen to an existing storyboard connection. They settle look, hierarchy and how the user moves through the app before development planning. Static images only: write no app code, and keep sample data fictional.
+Import every screen image with kind mockup (asset import input {"path": "/absolute/screen.png", "kind": "mockup"}) before the batch. Render each screen at its device's exact aspect ratio so hotspot fractions line up.
+Publish in one atomic batch (read schema batch; dry-run first; use the current content revision and a unique request ID):
+- mockup.device.set {"device": {"id", "name", "width", "height"}} with logical pixel sizes (200-4000), at most 6 devices.
+- mockup.screen.set {"screen": {"id", "sceneId", "deviceId", "assetId", "note"?, "hotspots": [{"id", "label", "x", "y", "width", "height", "connectionId"}]}}, a whole screen including all hotspots. One screen per scene and device. x, y, width and height are fractions of the image (0 <= x, y < 1, width and height above 0, x + width and y + height at most 1). A hotspot's connection must leave the screen's scene. Label the control ("Tones tab", "Save to amp"). Give every outgoing connection of the scene a hotspot on every device where that control exists.
+- mockup.screen.delete {"id"} and mockup.device.delete {"id"} (a device can go only once its screens are deleted in the same batch).
+Mockup operations can share a batch with scene and connection operations, so you can add a missing connection and the hotspot that uses it atomically. Deleting a scene, connection or device that mockups use fails until the dependent screens are fixed in the same batch. You cannot approve mockups: a message in chat is never approval, and the owner approves in Scene Loom's Mockups view.`;
+
+export function mockupPrompt(info: AgentInfo, project: PromptProject) {
+  return `${interfacePrompt(info)}Project: ${project.title} (${project.storyboard?.projectId ?? project.id})
+${storyboardReference(info, project)}
+Stage: Loom mockups
+Handoff: owner reviews the Mockups view and approves, then development planning
+
+Read Project Vision and the whole storyboard first: every scene and connection. The mockups come after the storyboard and before development planning, so decide look and flow here. There is no repository yet, so there is no DESIGN.md or Impeccable contract at this stage.
+
+${creativeGuidance}
+${mockupGuidance}
+
+Design direction. ${designResearchGuidance}
+Then write at least three named candidate directions, each with a palette, a type pairing and a layout idea. Choose one. Read the designDirection of my other Scene Loom projects through the CLI (project list, then project read for each project, skipping this one) and treat their palettes, type pairings and layout ideas as taken. Avoid the default clusters in your training data, such as warm cream with a serif and terracotta or muted green accents, and generic quiet-SaaS neutrals, unless the brief demands them. Record the choice in Scene Loom as a separate project apply batch with one project.design-direction.set operation (name, summary, palette, typePairing, layoutIdea, sources, rejectedAlternatives, chosenAt). The planning agent carries it into the repository design brief later.
+
+Steps:
+1. Ask which devices matter if the vision does not say (for example phone and tablet). Define them with mockup.device.set.
+2. Render one screen per scene per device and import them with kind mockup.
+3. Publish the screens with a hotspot for every outgoing connection. Where a screen proves the storyboard lacks a path (a control with nowhere to go, an obvious missing screen), add the connection or scene in the same batch with a label. ${sceneNumberingGuidance} Report each such change to me.
+4. Dry-run, then apply. Report unwired paths and missing screens.
+5. Ask me to review the Mockups view in Scene Loom and approve there.
+
+Additional direction (optional): `;
+}
+
+export function sceneMockupPrompt(
+  info: AgentInfo,
+  project: PromptProject,
+  scene: SceneData,
+) {
+  const screens = project.mockups?.screens.filter(
+    ({ sceneId }) => sceneId === scene.id,
+  );
+  return `${interfacePrompt(info)}Project: ${project.title} (${project.storyboard?.projectId ?? project.id})
+${storyboardReference(info, project, scene.id)}Scene: ${scene.title} (${scene.id})
+
+Stage: Loom mockup revision
+Handoff: owner reviews the Mockups view and approves again
+
+Read the project (mockups.devices, mockups.screens, connections) and this scene. Revise only this scene's screens and hotspots, and keep other scenes' screens unchanged.${
+    screens?.length
+      ? ` Current screens: ${screens.map((screen) => `${screen.id} (device ${screen.deviceId}, hotspots ${screen.hotspots.map((h) => h.label).join(', ') || 'none'})`).join('; ')}.`
+      : ' This scene has no screens yet.'
+  } Keep the recorded design direction (project read, designDirection) unless I say otherwise. Any change to a screen or a connection means I must approve the mockups again.
+
+${mockupGuidance}
+
+Requested changes (optional; if blank, use your creative judgment): `;
+}
+
 export function starterPrompt(info: AgentInfo, project?: PromptProject) {
   return `${interfacePrompt(info)}${project ? `${storyboardReference(info, project)}Define the Project Vision for existing project ${project.storyboard?.projectId ?? project.id} on the storyboard target above. Read its scenes as context; preserve its content and layout. Treat the current project title as the supplied project name and preserve it unless I explicitly request a rename; a blank PROJECT NAME field does not authorize new naming suggestions for this existing project. If a vision already exists when you read current state, preserve it and ask what refinement I want rather than replacing it through discovery. If scenes already exist, do not automatically create or rewrite scenes.` : 'Create a NEW software project with one canvas after the approval below. Do not modify any existing project.'}
 
@@ -162,7 +221,12 @@ Optional direction: `;
 // Read by the service from Mesh Foundry on request. `live: false` means
 // Foundry could not be read and the entries are the last recorded snapshot.
 export type SceneCopyAction =
-  'development' | 'continue' | 'edit' | 'resync-status' | 'review-game';
+  | 'development'
+  | 'continue'
+  | 'edit'
+  | 'resync-status'
+  | 'review-game'
+  | 'mockup';
 
 export type WorkflowStatus = {
   live: boolean;
@@ -250,6 +314,14 @@ const designResearchGuidance = `For new or explicitly redesigned surfaces, use l
 
 const designDirectionGuidance = `Before choosing a visual direction, write at least three named candidate directions, each with a palette, a type pairing and a layout idea. Choose one and record the choice and why in the target repository's design brief (DESIGN.md or its equivalent). Make the choice clearly distinct from my other local projects: list the palettes and fonts of the sibling projects you can find under the parent directory of the target repository (read their DESIGN.md files), and state how the chosen direction differs. Also read the designDirection of my other Scene Loom projects through the CLI (project list, then project read for each project, skipping this one) and treat their palettes, type pairings and layout ideas as taken. Together with the DESIGN.md files, they set what your direction must not resemble. Avoid the default clusters in your training data, such as warm cream with a serif and terracotta or muted green accents, and generic quiet-SaaS neutrals, unless the brief demands them. Use the Impeccable skill: before any UI code, write its Direction contract, following Impeccable's own instructions, in the target repository's design brief. Impeccable's direction contract is a gate; no UI code is written without it. Also record the chosen direction in Scene Loom as a separate project apply batch with one project.design-direction.set operation (read schema batch; dry-run first; use the current content revision and a unique request ID). Its designDirection has name, summary, palette (colour strings, hex with a role), typePairing, layoutIdea, sources [{url, observedTrait}] for the dated sources you actually reviewed, rejectedAlternatives (the other candidates and why each lost) and chosenAt (ISO date-time). This is content you write, not an approval, and it does not replace the entry in the repository's design brief. Skip it for work with no new frontend surface.`;
 
+const approvedMockupGuidance = `The owner approved the current mockups in Scene Loom. They replace open-ended design research and design direction for the screens they cover, so do not run the three research lanes or write new candidate directions. Read the project and open every approved screen at full resolution (project read lists mockups.devices and mockups.screens; each screen has an assetId, a device and hotspots). Treat layout, hierarchy, controls and hotspot paths as confirmed requirements. Treat sample data and copy in the images as illustrative. Carry the recorded designDirection (project read) into the target repository's design brief (DESIGN.md or its equivalent) and, using the Impeccable skill, write its Direction contract from that direction before any UI code; the contract is a gate. Research only what the mockups do not show: motion, loading, empty, error and permission states, accessibility, and responsive behavior between the approved devices. Give every hotspot path (screen, control, target scene) an observable acceptance check in the slice that builds it, and map every approved screen to a slice.`;
+
+const draftMockupGuidance = `Scene Loom also holds mockups that the owner has not approved, or has changed since approving. Treat them as illustrative until approved: you may open them as extra context, but do not treat their layout or hotspot paths as requirements.`;
+
+const approvedMockupReview = `The owner approved mockups. Also verify that every approved screen maps to a slice and that every hotspot path (screen, control, target scene) has an observable acceptance check. List any screen or path the plan leaves uncovered as a finding.`;
+
+const approvedMockupBaseline = `The owner approved the current mockups in Scene Loom. For the scenes they cover they are the visual baseline: open each approved screen at full resolution, as an exception to keeping unverified scene images unopened. Match their layout, hierarchy, controls and hotspot paths. Treat sample data and copy in the images as illustrative. Flag any conflict with the reviewed plan instead of silently choosing one.`;
+
 const gameObservabilityChecklist = `For games and projects with core 3D work, plan for observability from the start so independent reviewers can inspect the running game: a free camera, focus on the current selection, the scene state exported as JSON, a screenshot endpoint or command, and a manifest mapping each animation clip to the action that uses it.`;
 
 const frontendUiBase = (
@@ -260,32 +332,40 @@ const frontendUiBase = (
 const developmentRequirements = (frontend = frontendUiBase()) =>
   `Account for the build requirements that apply to this slice. Use the app's normal startup path and real behavior end to end. Plan how to verify the effective local datastore and provide safe fictional data or test accounts when needed. ${frontend} Cover shared layouts and route transitions where applicable. Include browser acceptance checks for the primary flow, relevant viewports, keyboard use, and persistence after reload where relevant.`;
 
-const repositoryInstructions = {
-  plan: `Write the plan in the target repository's Markdown. Read its instructions, working tree and existing code. Map end-to-end slices to exact scene IDs, stable slice IDs and names, prerequisites and order. Record proven behavior, confirmed requirements, assumptions, blockers and observable acceptance checks. Identify the owning project and exact storyboard.
+const repositoryInstructions = (project: PromptProject) => {
+  const mockups = mockupStatus(project).state;
+  const approved = mockups === 'approved';
+  const design = approved
+    ? approvedMockupGuidance
+    : `${designResearchGuidance}\n\n${designDirectionGuidance}${mockups === 'none' ? '' : `\n\n${draftMockupGuidance}`}`;
+  const baseline = approved
+    ? `${storyboardBaselineGuidance}\n${approvedMockupBaseline}`
+    : storyboardBaselineGuidance;
+  return {
+    plan: `Write the plan in the target repository's Markdown. Read its instructions, working tree and existing code. Map end-to-end slices to exact scene IDs, stable slice IDs and names, prerequisites and order. Record proven behavior, confirmed requirements, assumptions, blockers and observable acceptance checks. Identify the owning project and exact storyboard.
 
-${storyboardBaselineGuidance}
+${baseline}
 
-${designResearchGuidance}
-
-${designDirectionGuidance}
+${design}
 
 Choose maintained, compatible tools after checking current official documentation. Keep the existing stack when suitable. Scope the work through the normal local app. ${developmentRequirements(frontendUiBase(' and apply the design direction through theme tokens for colour, radius, density and type'))}
 
 Compute each plan file's SHA-256 and publish development.plan.set with its path, digest and slice mapping. Set plan.repository to the canonical absolute Git common directory (resolve symlinks from git rev-parse --path-format=absolute --git-common-dir). Reuse unchanged mappings and preserve active claims. Return the plan paths and blockers for independent review before implementation.`,
-  review: `Independently review the exact plan and repository without editing. Verify the canonical Git common directory, plan paths and SHA-256 digests, storyboard, slice scope and order, dependencies, sources and acceptance checks. Check that confirmed requirements are supported, assumptions are explicit, and UI direction, permissions, data and failure states are covered where applicable. Apply these checks: ${developmentRequirements()}
+    review: `Independently review the exact plan and repository without editing. Verify the canonical Git common directory, plan paths and SHA-256 digests, storyboard, slice scope and order, dependencies, sources and acceptance checks. Check that confirmed requirements are supported, assumptions are explicit, and UI direction, permissions, data and failure states are covered where applicable. Apply these checks: ${developmentRequirements()}${approved ? `\n\n${approvedMockupReview}` : ''}
 
 Give a Ready or Needs revision verdict. Cite findings, paths and actual checks. Record it through development.plan.review against the exact observed planRevision when the files match. If they differ, request a fresh plan mapping. For an unmapped plan return the verdict, exact paths and digests for the implementation builder, or ask the planner to map it first.`,
-  develop: `Build a working implementation by default through the normal app entry point. Require a Ready verdict for the exact repository and scope. Before editing, match reviewed plan paths and SHA-256 digests against the current files. Stop if scope, plan, findings or digests changed: that needs an owner-approved minor edit or fresh review. Preserve unrelated work and use the plan's stack, design direction and applicable project conventions.
+    develop: `Build a working implementation by default through the normal app entry point. Require a Ready verdict for the exact repository and scope. Before editing, match reviewed plan paths and SHA-256 digests against the current files. Stop if scope, plan, findings or digests changed: that needs an owner-approved minor edit or fresh review. Preserve unrelated work and use the plan's stack, design direction and applicable project conventions.
 
-${storyboardBaselineGuidance}
+${baseline}
 ${developmentRequirements()}
 
 For frontend work check the Impeccable Direction contract and apply the reviewed component theme. Verify the effective local datastore before seeding or exercising writes. Use isolated, realistic fictional records where needed. Run the applicable checks and verify the normal user flow in the app. Report evidence, remaining gaps, startup and sign-in instructions, and scope changes for review. For an unmapped game scene, write verified status only using the documented scene.status.record operation; preserve vision, pins and approvals. Hand evidence to the owner and independent verifier. Commit, push or deploy only on explicit instruction.`,
-  resync: `Treat the repository as read-only. Inspect its current working tree, routes, tests and rendered behavior. Match observed behavior to existing scene IDs and preserve creative intent, unrelated notes, connections and positions. Keep planned or partially implemented scenes. For every verified scene, including ones whose scope is unchanged, record one Repository verification block with repository revision, relevant working-tree changes, scope and observed evidence. Mark superseded verification as stale or unverified. Flag affected Rehearsal checklists and Foundry pins.
+    resync: `Treat the repository as read-only. Inspect its current working tree, routes, tests and rendered behavior. Match observed behavior to existing scene IDs and preserve creative intent, unrelated notes, connections and positions. Keep planned or partially implemented scenes. For every verified scene, including ones whose scope is unchanged, record one Repository verification block with repository revision, relevant working-tree changes, scope and observed evidence. Mark superseded verification as stale or unverified. Flag affected Rehearsal checklists and Foundry pins.
 
 When the current main image is missing or outdated, import a representative screenshot with kind project-image and attach it to the same scene via mainAssetId. Publish the image and verification notes together. Preserve imagery and flag evidence gaps if capture is unavailable. Add a scene when verified meaningful behavior has no existing match. ${sceneNumberingGuidance}
 
 Use the contentRevision actually reviewed and a new request ID for the atomic dry run and publish. On conflict reread and recompute against current content. Report what synced, what remains planned or uncertain, and the evidence you used.`,
+  };
 };
 
 function developmentGateGuidance(
@@ -309,7 +389,7 @@ const repositoryStages = {
 export function repositoryPrompt(
   info: AgentInfo,
   project: PromptProject,
-  action: keyof typeof repositoryInstructions,
+  action: 'plan' | 'review' | 'develop' | 'resync',
 ) {
   return `${interfacePrompt(info)}Scene Loom project: ${project.title} (${project.storyboard?.projectId ?? project.id})
 ${storyboardReference(info, project)}
@@ -321,7 +401,7 @@ ${
   action === 'develop' && project.development
     ? 'Development is mapped on this storyboard. Stop and use Copy start development prompt or Copy continue development prompt on the exact scene card; do not bypass the slice claim or Ready review. A small change that is not slice work needs neither: ' +
       smallChangeGuidance
-    : repositoryInstructions[action]
+    : repositoryInstructions(project)[action]
 }
 ${action === 'develop' ? sceneImplementationInputs : ''}
 ${action === 'plan' || action === 'review' ? developmentWrite : ''}
@@ -332,6 +412,21 @@ Additional direction (optional): `;
 
 const developmentWrite =
   'Use schema batch and the existing project apply command. Submit each development operation in its own batch with the exact storyboard ID, a unique requestId and the content revision you inspected. Dry-run and apply. On conflict, reread and reconcile against current records. Never retarget stale evidence. See Development slice writeback in the agent interface.';
+
+function mockupBaselineFor(project: PromptProject, sceneId: string) {
+  if (mockupStatus(project).state !== 'approved') return '';
+  const devices = new Map(
+    project.mockups?.devices.map((device) => [device.id, device.name]),
+  );
+  const screens = project.mockups?.screens.filter(
+    (screen) => screen.sceneId === sceneId,
+  );
+  return `${approvedMockupBaseline}${
+    screens?.length
+      ? ` Approved screens for this scene: ${screens.map((screen) => `${screen.id} (${devices.get(screen.deviceId)}, image ${screen.assetId}, ${screen.hotspots.length} hotspots)`).join('; ')}.`
+      : ''
+  }\n`;
+}
 
 export function developmentPrompt(
   info: AgentInfo,
@@ -353,7 +448,7 @@ Stage: development slice implementation
 Handoff: owner and independent verifier
 ${developmentGateGuidance(info, project, sceneId)}
 ${sceneImplementationInputs}
-Work only on development slice ${next.name} (${next.id}) in plan mapping revision ${planRevision}. Read the exact storyboard’s saved development record. Verify the owning project, exact storyboard, scene, slice mapping, latest checkpoint, and independent Ready review are still current. Verify the checkout’s canonical Git common directory (git rev-parse --path-format=absolute --git-common-dir, with symlinks resolved) equals ${JSON.stringify(project.development!.plan.repository)}. Worktrees sharing that directory are valid. If it differs, locate the matching checkout before claiming work. Recompute the SHA-256 of the exact reviewed Markdown files before editing. Expected files: ${JSON.stringify(project.development!.plan.files)}. If the plan files changed, stop: the change needs either an owner-approved minor edit or a fresh mapping and review. Confirm the saved prerequisites are still Verified or Accepted with skips. If the slice or checkpoint has changed since this prompt was copied, stop and copy a fresh action.
+${mockupBaselineFor(project, sceneId)}Work only on development slice ${next.name} (${next.id}) in plan mapping revision ${planRevision}. Read the exact storyboard’s saved development record. Verify the owning project, exact storyboard, scene, slice mapping, latest checkpoint, and independent Ready review are still current. Verify the checkout’s canonical Git common directory (git rev-parse --path-format=absolute --git-common-dir, with symlinks resolved) equals ${JSON.stringify(project.development!.plan.repository)}. Worktrees sharing that directory are valid. If it differs, locate the matching checkout before claiming work. Recompute the SHA-256 of the exact reviewed Markdown files before editing. Expected files: ${JSON.stringify(project.development!.plan.files)}. If the plan files changed, stop: the change needs either an owner-approved minor edit or a fresh mapping and review. Confirm the saved prerequisites are still Verified or Accepted with skips. If the slice or checkpoint has changed since this prompt was copied, stop and copy a fresh action.
 
 Latest saved checkpoint: ${next.latest ? JSON.stringify(next.latest) : 'None.'}
 Current claim: ${next.claimId ?? 'None.'}
@@ -404,12 +499,13 @@ Name buttons exactly as written below. Never invent a prompt or a button. If one
 
 Path for a game scene
 1. Loom, plan. Buttons: Copy a starting prompt, Copy define vision prompt or Copy refine vision prompt. Loom holds the idea, vision and connected storyboard; it does not plan assets.
-2. Loom, owner: in Project actions turn on Mesh Foundry handoff. Without it Loom shows no scene gates. Software-only projects leave it off and skip to step 7.
+2. Loom, owner: in Project actions turn on Mesh Foundry handoff. Without it Loom shows no scene gates. Software-only projects leave it off and skip to step 7 (mockups, optional) or step 8.
 3. Loom, Copy rehearsal draft prompt on the scene, pasted into the Rehearsal builder chat. The builder drafts the space with placeholders and suggests space size, assets, placements and behaviors, with reach and clearance checks. Copy review prompt in Rehearsal gives an independent read-only review.
 4. Rehearsal, owner: tick what to keep, then Finalize selected suggestions. In strict mode a failed or "Cannot check" behavior needs a written waiver reason or a fix. Any later edit reopens the checklist.
 5. Rehearsal, Copy Foundry handoff prompt (shown after finalizing), pasted into the Foundry builder chat. It imports the approved checklist: one request per ticked asset. Stale or reopened means stop and copy a fresh handoff.
 6. Foundry, per asset: Copy concept prompt, owner reviews the 2D concept, then Copy 3D prototype prompt and Copy developed model prompt as the asset advances, with Copy revision prompt or Copy concept revision prompt for changes. 3D candidates get an independent review. Only the owner accepts revisions. If the checklist changed, an earlier accepted revision does not count by itself: the owner either accepts new work or explicitly uses Carry forward. Loom's scene gate reads accepted only when every ticked asset is accepted against the current checklist.
-7. Loom, build. Buttons: Copy plan development prompt, Copy review development plan prompt (new chat), Copy start development prompt, Copy continue development prompt. The game owns animation code; Rehearsal's behaviors are the targets it must meet.
+7. Loom, mockups (optional, interface projects; games normally skip it). Buttons: Copy mockup prompt, then the owner reviews the Mockups view and uses Approve mockups. An approved set replaces open-ended design research in the plan prompt, so do this before planning; direction is cheap to change here.
+8. Loom, build. Buttons: Copy plan development prompt, Copy review development plan prompt (new chat), Copy start development prompt, Copy continue development prompt. The game owns animation code; Rehearsal's behaviors are the targets it must meet.
 
 Small changes and exceptions
 ${smallChangeGuidance} Log small changes in the project's docs/CHANGELOG.md. Buttons in Loom's Project actions: Copy orchestrator handoff prompt, and Approve minor edit / Reject when a builder has proposed one. Skip checks on a slice records an owner waiver, shown as Accepted with skips, never Verified.

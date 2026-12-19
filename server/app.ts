@@ -249,6 +249,11 @@ export async function createApp(options: {
     const id = Id.parse((req.params as { id: string }).id);
     return ok(await store.ownerDecision(id, req.body));
   });
+  app.post('/api/projects/:id/mockups/approval', async (req) => {
+    requireOwner(req);
+    const id = Id.parse((req.params as { id: string }).id);
+    return ok(await store.approveMockups(id, req.body));
+  });
   app.put('/api/projects/:id/settings', async (req) => {
     requireOwner(req);
     await store.settings((req.params as { id: string }).id, req.body);

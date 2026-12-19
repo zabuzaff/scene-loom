@@ -29,6 +29,12 @@ Motion uses `cubic-bezier(.2,.9,.25,1.15)` for the spring and `cubic-bezier(.2,.
 - Help and Project Vision are mutually exclusive sheets. Escape closes them and restores focus. The canvas stays mounted. Toasts appear over dialogs and sheets. Older scene records remain expandable under Earlier evidence.
 - Archived storyboards are read-only. Keyboard focus and button labels identify available actions. Reduced-motion implementation is outside the approved scope.
 
+## Mockup view
+
+A Storyboard / Mockups segmented control sits in the status row. The choice persists per storyboard. Both views share one canvas, camera and saved positions. In Mockups, a glass bar below the status row holds the device chips (when there is more than one device), the approval chip (Draft and No mockups use waiting, Approved uses done, Changed since approval uses blocked) and the gap count, which is hidden at 760px and below.
+
+Each scene renders as its screen inside a 300 × 420 footprint: a frame of up to 300 × 356 in the image's own aspect ratio, with the scene number and title beneath. A scene with no screen for the device shows a dashed glass placeholder. Hotspots are thin white outlines at 40% with a faint dark outer ring, and turn pale blue on hover and focus. Each hotspot wire starts at its region and carries the hotspot label on a wider pill. A connection with no hotspot draws dashed at waiting strength with an Unwired pill. Clicking a hotspot selects and frames its target without opening it. Arrange is disabled in this view. The scene dialog shows each device's full screen with numbered hotspots, the hotspot list (label → target) and unwired paths.
+
 ## Studio mark and browser identity
 
 The original Scene Loom mark uses two linked scene frames in pale blue. Its source is `public/scene-loom-mark.svg`. The same asset appears on the rail toggle and empty studio. Browser variants use the charcoal ground behind the mark. Run `npm run icons` after changing the source to regenerate `favicon.svg`, `favicon.ico`, `favicon-32.png`, `apple-touch-icon.png`, and `icon-512.png`.

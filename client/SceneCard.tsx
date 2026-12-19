@@ -485,7 +485,7 @@ function SceneActions({
   );
 }
 
-function SceneDialog({
+export function SceneDialog({
   data,
   title,
   number,
@@ -495,7 +495,7 @@ function SceneDialog({
   close,
   children,
 }: {
-  data: CardData;
+  data: Pick<CardData, 'scene' | 'development'>;
   title: string;
   number: string;
   origin: { current: HTMLElement | null };

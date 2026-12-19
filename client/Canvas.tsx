@@ -11,6 +11,7 @@ import {
   MarkerType,
   Position,
   useReactFlow,
+  useUpdateNodeInternals,
   applyNodeChanges,
   type EdgeProps,
   type NodeChange,
@@ -26,12 +27,18 @@ import {
 } from 'lucide-react';
 import type { SceneGateStatus } from '../shared/scene-gates';
 import type { DevelopmentMode } from '../shared/development-mode';
-import type { PointData, ProjectData, ViewportData } from '../shared/schema';
+import type {
+  DeviceData,
+  PointData,
+  ProjectData,
+  ViewportData,
+} from '../shared/schema';
 import {
   api,
   RequestError,
   sceneEditPrompt,
   sceneStatusPrompt,
+  sceneMockupPrompt,
   rehearsalDraftPrompt,
   inGameReviewPrompt,
   developmentPrompt,
@@ -44,9 +51,17 @@ import { Button } from '@/components/ui/button';
 import { Tooltip } from '@/components/ui/tooltip';
 import { SceneStatusChip, sceneNumber } from './SceneStatusChip';
 import { SceneCard, type SceneNode } from './SceneCard';
+import {
+  MockupBar,
+  MockupCard,
+  hotspotHandle,
+  type MockupNode,
+  type MockupView,
+} from './Mockups';
 import { arrangeScenes } from './arrange';
 import { clearPorts, connectionCurve } from './routing';
-const nodeTypes = { scene: SceneCard };
+const nodeTypes = { scene: SceneCard, mockup: MockupCard };
+type AnyNode = SceneNode | MockupNode;
 function StoryEdge(props: EdgeProps) {
   let path: string, x: number, y: number;
   if (props.source === props.target) {
@@ -77,8 +92,17 @@ function StoryEdge(props: EdgeProps) {
         }
       />
       {props.label && (
-        <foreignObject x={x - 42} y={y - 10} width={84} height={20}>
-          <div className="story-edge-label" title={String(props.label)}>
+        <foreignObject
+          x={x - (props.data?.wide ? 60 : 42)}
+          y={y - 10}
+          width={props.data?.wide ? 120 : 84}
+          height={20}
+        >
+          <div
+            className="story-edge-label"
+            data-unwired={props.data?.unwired === true || undefined}
+            title={String(props.label)}
+          >
             {props.label}
           </div>
         </foreignObject>
@@ -94,6 +118,9 @@ export function Canvas(props: {
   recent: string[];
   notify: (message: string) => void;
   refresh: () => Promise<void>;
+  view: MockupView;
+  device?: DeviceData;
+  setDevice: (id: string) => void;
 }) {
   return (
     <ReactFlowProvider>
@@ -108,8 +135,13 @@ function CanvasInner({
   recent,
   notify,
   refresh,
+  view,
+  device,
+  setDevice,
 }: Parameters<typeof Canvas>[0]) {
-  const [nodes, setNodes] = useState<SceneNode[]>([]),
+  const mockups = view === 'mockups';
+  const updateInternals = useUpdateNodeInternals();
+  const [nodes, setNodes] = useState<AnyNode[]>([]),
     [expanded, setExpanded] = useState<string | null>(null),
     [selectedSlice, setSelectedSlice] = useState<{
       sceneId: string;
@@ -121,7 +153,7 @@ function CanvasInner({
     [arranging, setArranging] = useState(false),
     [saveError, setSaveError] = useState(false),
     [workflows, setWorkflows] = useState<Record<string, WorkflowStatus>>({});
-  const flow = useReactFlow<SceneNode>();
+  const flow = useReactFlow<AnyNode>();
   const findTrigger = useRef<HTMLButtonElement>(null);
   const searchFrom = useRef<HTMLElement | null>(null);
   const initialFit = useRef(false);
@@ -141,7 +173,7 @@ function CanvasInner({
         return flow.setViewport(
           {
             x: 18 - first.position.x * 0.5,
-            y: 85 - first.position.y * 0.5,
+            y: (mockups ? 124 : 85) - first.position.y * 0.5,
             zoom: 0.5,
           },
           { duration },
@@ -154,7 +186,7 @@ function CanvasInner({
         minZoom: compact ? 0.5 : 0.1,
       });
     },
-    [flow],
+    [flow, mockups],
   );
   useEffect(() => {
     if (!phone || !nodesInitialized || initialFit.current) return;
@@ -222,7 +254,7 @@ function CanvasInner({
   } | null>(null);
   const arrangement = useRef<{
     frame: number;
-    routingNodes: SceneNode[];
+    routingNodes: AnyNode[];
     movingIds: ReadonlySet<string>;
   } | null>(null);
 
@@ -247,6 +279,16 @@ function CanvasInner({
         });
     },
     [flow, phone],
+  );
+  // Following a hotspot selects and frames its target without opening it.
+  const follow = useCallback(
+    (targetId: string) => {
+      setNodes((old) =>
+        old.map((node) => ({ ...node, selected: node.id === targetId })),
+      );
+      void focus([targetId]);
+    },
+    [focus],
   );
   const openRequest = useRef(0);
   const openScene = useCallback(
@@ -444,6 +486,13 @@ function CanvasInner({
           );
           return true;
         }
+        if (action === 'mockup') {
+          await navigator.clipboard.writeText(sceneMockupPrompt(info, p, s));
+          notify(
+            'Mockup revision prompt copied. Paste it into your Loom agent.',
+          );
+          return true;
+        }
         await navigator.clipboard.writeText(sceneEditPrompt(info, p, s));
         notify('Edit prompt copied. Paste it into your Loom agent.');
         return true;
@@ -471,18 +520,43 @@ function CanvasInner({
             : undefined,
         );
         const existing = old.find((n) => n.id === scene.id);
+        const position = (arrangement.current?.movingIds.has(scene.id)
+          ? existing?.position
+          : undefined) ??
+          dirty.current[scene.id] ??
+          (dragging.current.has(scene.id) ? existing?.position : undefined) ??
+          project.positions[scene.id] ?? { x: 0, y: 0 };
+        const zIndex = expanded === scene.id ? 10 : 0;
+        if (mockups)
+          return {
+            ...existing,
+            id: scene.id,
+            type: 'mockup',
+            style: { width: 300, height: 420 },
+            position,
+            zIndex,
+            data: {
+              scene,
+              project,
+              number: index + 1,
+              device,
+              expanded: expanded === scene.id,
+              recent: recent.includes(scene.id),
+              fresh: freshScenes.has(scene.id),
+              dimmed: !!expanded && !neighbors.has(scene.id),
+              development,
+              toggle,
+              follow,
+              copy,
+            },
+          } as MockupNode;
         return {
           ...existing,
           id: scene.id,
           type: 'scene',
           style: { width: 300 },
-          position: (arrangement.current?.movingIds.has(scene.id)
-            ? existing?.position
-            : undefined) ??
-            dirty.current[scene.id] ??
-            (dragging.current.has(scene.id) ? existing?.position : undefined) ??
-            project.positions[scene.id] ?? { x: 0, y: 0 },
-          zIndex: expanded === scene.id ? 10 : 0,
+          position,
+          zIndex,
           data: {
             scene,
             modeProject: project,
@@ -505,10 +579,13 @@ function CanvasInner({
               project.rehearsalInputRevision ?? project.contentRevision,
             developmentStarted,
           },
-        };
+        } as SceneNode;
       }),
     );
   }, [
+    mockups,
+    device,
+    follow,
     project,
     expanded,
     selectedSlice,
@@ -602,6 +679,71 @@ function CanvasInner({
       routed.set(key, ports);
       return ports;
     }
+    const look = (lit: boolean) => ({
+      markerEnd: {
+        type: MarkerType.ArrowClosed,
+        width: 17,
+        height: 17,
+        color: lit ? '#abbcff' : 'rgba(255,255,255,0.32)',
+      },
+      style: {
+        stroke: lit ? 'var(--accent)' : 'var(--wire)',
+        strokeWidth: lit ? 2.2 : 1.6,
+      },
+    });
+    if (mockups) {
+      const screens = new Map(
+        project.mockups?.screens
+          .filter((screen) => screen.deviceId === device?.id)
+          .map((screen) => [screen.sceneId, screen]),
+      );
+      return project.connections.flatMap((c): Edge[] => {
+        const [sourcePort, targetHandle] = route(
+          c.sourceSceneId,
+          c.targetSceneId,
+        );
+        const lit =
+          c.sourceSceneId === expanded || c.targetSceneId === expanded;
+        const fresh = freshEdges.has(c.id);
+        const edge = (
+          id: string,
+          label: string,
+          sourceHandle: string,
+          unwired: boolean,
+        ): Edge => ({
+          id,
+          className: [
+            lit ? 'story-edge-lit' : expanded ? 'story-edge-dimmed' : '',
+            unwired ? 'mockup-edge-unwired' : '',
+          ]
+            .filter(Boolean)
+            .join(' '),
+          data: { fresh, lit, unwired, wide: true },
+          source: c.sourceSceneId,
+          target: c.targetSceneId,
+          sourceHandle,
+          targetHandle,
+          label,
+          type: 'story',
+          ...look(lit),
+        });
+        const hotspots =
+          screens
+            .get(c.sourceSceneId)
+            ?.hotspots.filter(({ connectionId }) => connectionId === c.id) ??
+          [];
+        return hotspots.length
+          ? hotspots.map((h) =>
+              edge(
+                `${c.id}:${h.id}`,
+                h.label,
+                hotspotHandle(h.id, sourcePort),
+                false,
+              ),
+            )
+          : [edge(c.id, 'Unwired', sourcePort, true)];
+      });
+    }
     return project.connections.map((c) => {
       const [sourceHandle, targetHandle] = route(
         c.sourceSceneId,
@@ -619,19 +761,32 @@ function CanvasInner({
         targetHandle,
         label: c.label,
         type: 'story',
-        markerEnd: {
-          type: MarkerType.ArrowClosed,
-          width: 17,
-          height: 17,
-          color: lit ? '#abbcff' : 'rgba(255,255,255,0.32)',
-        },
-        style: {
-          stroke: lit ? 'var(--accent)' : 'var(--wire)',
-          strokeWidth: lit ? 2.2 : 1.6,
-        },
+        ...look(lit),
       };
     });
-  }, [routingNodes, project.connections, expanded, freshEdges]);
+  }, [
+    routingNodes,
+    project.connections,
+    project.mockups,
+    mockups,
+    device?.id,
+    expanded,
+    freshEdges,
+  ]);
+  // Handles change with the view and the screens, so measure them again.
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const frame = requestAnimationFrame(() => {
+      timer = setTimeout(
+        () => updateInternals(latest.current.scenes.map(({ id }) => id)),
+        0,
+      );
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(timer);
+    };
+  }, [mockups, device?.id, project.mockups, updateInternals]);
   const persist = useCallback(async () => {
     if (sending.current || !Object.keys(dirty.current).length) return;
     sending.current = true;
@@ -729,7 +884,7 @@ function CanvasInner({
     }
   }, [project.id, notify, refresh]);
   const onChanges = useCallback(
-    (changes: NodeChange<SceneNode>[]) => {
+    (changes: NodeChange<AnyNode>[]) => {
       if (arrangement.current) {
         const structuralChanges = changes.filter(
           (change) => change.type !== 'position',
@@ -811,7 +966,7 @@ function CanvasInner({
       }
       arrangement.current = null;
       setArranging(false);
-      const changes: NodeChange<SceneNode>[] = [];
+      const changes: NodeChange<AnyNode>[] = [];
       for (const { id } of latest.current.scenes) {
         const move = moves.get(id);
         if (move) changes.push({ type: 'position', id, position: move.to });
@@ -828,7 +983,10 @@ function CanvasInner({
   }
   return (
     <div className="canvas-shell">
-      <ReactFlow<SceneNode>
+      {mockups && (
+        <MockupBar project={project} device={device} setDevice={setDevice} />
+      )}
+      <ReactFlow<AnyNode>
         nodes={nodes}
         edges={edges}
         nodeTypes={nodeTypes}
@@ -976,7 +1134,13 @@ function CanvasInner({
                 className="icon-button"
                 aria-label="Arrange scenes"
                 title="Arrange scenes by their connections"
-                disabled={nodes.length < 2 || arranging || saving || saveError}
+                disabled={
+                  nodes.length < 2 ||
+                  arranging ||
+                  saving ||
+                  saveError ||
+                  mockups
+                }
                 onClick={arrange}
               >
                 <LayoutGrid size={16} />

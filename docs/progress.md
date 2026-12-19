@@ -1,5 +1,15 @@
 # Progress and continuation
 
+## Mockup layer — 2026-12-19
+
+- Owner agreed the design in chat and delegated planning and review to the orchestrating agent ([spec](mockup-layer.md)). A builder agent implemented it and the orchestrator reviewed the diff.
+- Each storyboard has an optional mockup layer: devices, one screen per scene and device (asset kind `mockup` or a verified `project-image`), and hotspots bound to existing connections. Four `mockup.*` batch operations; whole-model validation with `DANGLING_MOCKUP`, `DUPLICATE_SCREEN` and `INVALID_HOTSPOT`. Mockup-only batches are workflow-only. Named copies keep screens and drop approval.
+- Owner-only approval at `POST /api/projects/:id/mockups/approval` stores a basis hash over devices, screens and connection endpoints. Any later change reads as Changed since approval.
+- Studio: Storyboard / Mockups switch, device chips, hotspot wires, Unwired paths, follow-a-hotspot, mockup dialog, Copy mockup prompt, per-scene Copy mockup revision prompt, Approve mockups with gap confirmation.
+- Prompts: approved mockups replace open-ended design research in planning, add coverage checks to review, and become the visual baseline for development. Draft or changed mockups stay illustrative. The workflow guide gains the mockup step before build.
+- Review fixes: the frame follows the image's own aspect ratio so hotspots never stretch; Approve is hidden on archived storyboards; moving a screen marks both scenes updated; the mockup prompt keeps the default-cluster guard.
+- Verification: typecheck, lint, format, 53 Node tests (10 new), build, and 14 Chrome tests (1 new) passed. Inspected the phone mockup view and dialog at 1440 × 960. Not done: real agent trial of Copy mockup prompt; Impeccable rendered pass.
+
 ## Project Vision visualization prompt — 2026-11-13
 
 - The starter asks for distinct frames of the finished experience in use for games and projects with core 3D work. The agent chooses the viewpoint, art direction, and moment.

@@ -40,11 +40,13 @@ import {
   workflowGuidePrompt,
   orchestratorPrompt,
   visionPrompt,
+  mockupPrompt,
   firstStoryboardPrompt,
   repositoryPrompt,
   type AgentInfo,
 } from './api';
 import { VisionPanel } from './VisionPanel';
+import { ApproveMockups, ViewSwitch, useMockupView } from './Mockups';
 import type { SceneGateStatus } from '../shared/scene-gates';
 import { BaselineName } from '../shared/storyboard';
 import type {
@@ -86,6 +88,7 @@ export function App() {
     [recent, setRecent] = useState<string[]>([]),
     [help, setHelp] = useState(false),
     [visionOpen, setVisionOpen] = useState(false);
+  const mockupView = useMockupView(project);
   const pickerRef = useRef<HTMLDivElement>(null);
   const pickerTabExit = useRef(false);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -468,6 +471,22 @@ export function App() {
                 <div className="project-menu-list">
                   <CopyButton
                     disabled={!info || !project.scenes.length}
+                    copy={() =>
+                      info
+                        ? copyPrompt(mockupPrompt(info, project))
+                        : Promise.resolve(false)
+                    }
+                  >
+                    Copy mockup prompt <ArrowUpRight size={15} />
+                  </CopyButton>
+                  <ApproveMockups
+                    key={`mockups-${project.id}`}
+                    project={project}
+                    refresh={refresh}
+                    notify={notify}
+                  />
+                  <CopyButton
+                    disabled={!info || !project.scenes.length}
                     copy={() => copyRepositoryPrompt('plan')}
                   >
                     Copy plan development prompt <ArrowUpRight size={15} />
@@ -818,6 +837,9 @@ export function App() {
                 </span>
               </div>
             )}
+            {project?.scenes.length ? (
+              <ViewSwitch view={mockupView.view} setView={mockupView.setView} />
+            ) : null}
             <span
               className={`connection-status ${connected ? 'online' : ''}`}
               role="status"
@@ -883,6 +905,9 @@ export function App() {
                 recent={recent}
                 notify={notify}
                 refresh={refresh}
+                view={mockupView.view}
+                device={mockupView.device}
+                setDevice={mockupView.setDevice}
               />
             </Suspense>
           ) : project?.archived ? (

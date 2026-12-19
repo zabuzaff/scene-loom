@@ -1,8 +1,8 @@
 import type { PointData, ProjectData } from '../shared/schema';
-import type { SceneNode } from './SceneCard';
+import type { Node } from '@xyflow/react';
 
 export function arrangeScenes(
-  nodes: SceneNode[],
+  nodes: Node[],
   connections: ProjectData['connections'],
 ): Map<string, PointData> {
   const gap = 100;
