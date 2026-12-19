@@ -45,10 +45,11 @@ export function mockupBasis(project: MockupProject) {
         hotspots: byId(screen.hotspots),
       })),
       connections: byId(project.connections ?? []).map(
-        ({ id, sourceSceneId, targetSceneId }) => ({
+        ({ id, sourceSceneId, targetSceneId, trigger }) => ({
           id,
           sourceSceneId,
           targetSceneId,
+          system: trigger === 'system',
         }),
       ),
     }),
@@ -63,7 +64,7 @@ export type MockupGap = {
 };
 export type MockupStatus = {
   state: 'none' | 'draft' | 'approved' | 'changed';
-  /** Connections leaving a screen's scene that no hotspot on it covers. */
+  /** Control connections leaving a screen's scene that no hotspot on it covers. System moves need no hotspot. */
   gaps: MockupGap[];
   unwired: number;
   /** Scene and device pairs with no screen. */
@@ -77,7 +78,12 @@ export function mockupStatus(project: MockupProject): MockupStatus {
   for (const screen of screens) {
     const wired = new Set(screen.hotspots.map((h) => h.connectionId));
     const connectionIds = connections
-      .filter((c) => c.sourceSceneId === screen.sceneId && !wired.has(c.id))
+      .filter(
+        (c) =>
+          c.sourceSceneId === screen.sceneId &&
+          c.trigger !== 'system' &&
+          !wired.has(c.id),
+      )
       .map((c) => c.id);
     if (connectionIds.length)
       gaps.push({

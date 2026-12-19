@@ -1587,7 +1587,6 @@ button[data-copied='true']:is(:hover, :focus-visible):not(:disabled) {
 
 .mockup-card {
   width: 300px;
-  height: 420px;
   display: flex;
   flex-direction: column;
   cursor: pointer;
@@ -1599,11 +1598,12 @@ button[data-copied='true']:is(:hover, :focus-visible):not(:disabled) {
 .mockup-card[data-update='new'] {
   animation: scene-born 1.1s var(--spring);
 }
+/* Frames hang from the top of the footprint so rows align by their top edge
+   and the caption always sits directly under the screen. */
 .mockup-stage {
   flex: none;
-  height: 356px;
   display: grid;
-  place-items: center;
+  justify-items: center;
 }
 .mockup-frame {
   position: relative;
@@ -1718,6 +1718,14 @@ button[data-copied='true']:is(:hover, :focus-visible):not(:disabled) {
   stroke-dasharray: 4 6;
   opacity: 0.55;
 }
+.mockup-edge-system .react-flow__edge-path {
+  stroke-dasharray: 1 5;
+  stroke-linecap: round;
+}
+.story-edge-label[data-system] {
+  font-style: italic;
+  color: var(--soft);
+}
 .story-edge-label[data-unwired] {
   color: var(--waiting);
   background: transparent;
@@ -1790,6 +1798,10 @@ button[data-copied='true']:is(:hover, :focus-visible):not(:disabled) {
 .mockup-hotspot-list strong {
   color: var(--text);
   font-weight: 500;
+}
+.unwired-pill[data-system] {
+  color: var(--soft);
+  font-style: italic;
 }
 .unwired-pill {
   padding: 1px 8px;

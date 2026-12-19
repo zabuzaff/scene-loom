@@ -101,6 +101,7 @@ function StoryEdge(props: EdgeProps) {
           <div
             className="story-edge-label"
             data-unwired={props.data?.unwired === true || undefined}
+            data-system={props.data?.system === true || undefined}
             title={String(props.label)}
           >
             {props.label}
@@ -532,7 +533,7 @@ function CanvasInner({
             ...existing,
             id: scene.id,
             type: 'mockup',
-            style: { width: 300, height: 420 },
+            style: { width: 300 },
             position,
             zIndex,
             data: {
@@ -710,15 +711,17 @@ function CanvasInner({
           label: string,
           sourceHandle: string,
           unwired: boolean,
+          system = false,
         ): Edge => ({
           id,
           className: [
             lit ? 'story-edge-lit' : expanded ? 'story-edge-dimmed' : '',
             unwired ? 'mockup-edge-unwired' : '',
+            system ? 'mockup-edge-system' : '',
           ]
             .filter(Boolean)
             .join(' '),
-          data: { fresh, lit, unwired, wide: true },
+          data: { fresh, lit, unwired, system, wide: true },
           source: c.sourceSceneId,
           target: c.targetSceneId,
           sourceHandle,
@@ -741,7 +744,9 @@ function CanvasInner({
                 false,
               ),
             )
-          : [edge(c.id, 'Unwired', sourcePort, true)];
+          : c.trigger === 'system'
+            ? [edge(c.id, c.label || 'System', sourcePort, false, true)]
+            : [edge(c.id, 'Unwired', sourcePort, true)];
       });
     }
     return project.connections.map((c) => {

@@ -467,7 +467,12 @@ function MockupDeviceSection({
   outgoing: ProjectData['connections'];
 }) {
   const wired = new Set(screen?.hotspots.map((h) => h.connectionId));
-  const unwired = outgoing.filter(({ id }) => !wired.has(id));
+  const unwired = outgoing.filter(
+    ({ id, trigger }) => trigger !== 'system' && !wired.has(id),
+  );
+  const system = outgoing.filter(
+    ({ id, trigger }) => trigger === 'system' && !wired.has(id),
+  );
   return (
     <section className="mockup-device" aria-label={device.name}>
       <h3>{device.name}</h3>
@@ -530,6 +535,21 @@ function MockupDeviceSection({
                   );
                 })}
               </ol>
+            )}
+            {system.length > 0 && (
+              <ul className="mockup-unwired" aria-label="System moves">
+                {system.map((connection) => (
+                  <li key={connection.id}>
+                    <span className="unwired-pill" data-system>
+                      System
+                    </span>
+                    <span>
+                      → {titleOf(project, connection.targetSceneId)}
+                      {connection.label ? ` · ${connection.label}` : ''}
+                    </span>
+                  </li>
+                ))}
+              </ul>
             )}
             {unwired.length > 0 && (
               <ul className="mockup-unwired" aria-label="Unwired connections">

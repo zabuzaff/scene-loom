@@ -8,6 +8,9 @@ import { repositoryPrompt, workflowGuidePrompt } from '../client/api.js';
 import { createApp } from '../server/app.js';
 import { Store, StudioError } from '../server/store.js';
 import { mockupBasis, mockupStatus } from '../shared/mockups.js';
+
+// cyrb53 over the canonical empty basis; changing it breaks saved approvals.
+const PINNED_EMPTY_BASIS = '24zf1zur6vo';
 import type { BatchData, ProjectData } from '../shared/schema.js';
 import { visionFixture } from './vision-fixture.js';
 
@@ -494,6 +497,17 @@ test('gaps list unwired connections and missing screens', async (t) => {
       { sceneId: 'save', deviceId: 'phone' },
     ],
   );
+  // A system move needs no hotspot, so it is not a gap.
+  await apply([
+    {
+      type: 'connection.patch',
+      id: 'home-save',
+      changes: { trigger: 'system' },
+    },
+  ]);
+  const settled = mockupStatus(await read());
+  assert.equal(settled.unwired, 0);
+  assert.deepEqual(settled.gaps, []);
 });
 
 test('a named copy keeps the screens and drops the approval', async (t) => {
@@ -519,6 +533,18 @@ test('a named copy keeps the screens and drops the approval', async (t) => {
     (await store.read(copy.id)).mockups?.screens[0].assetId,
     approved.mockups?.screens[0].assetId,
   );
+  // Restoring the approved snapshot keeps the screens but not the approval.
+  await apply([{ type: 'mockup.screen.delete', id: 'home-phone' }]);
+  const latest = await read();
+  const [newest] = await store.backups('test');
+  const restored = await store.restore('test', {
+    backupId: newest,
+    expectedContentRevision: latest.contentRevision,
+    expectedLayoutRevision: latest.layoutRevision,
+  });
+  assert.equal(restored.mockups?.screens.length, 1);
+  assert.equal(restored.mockups?.approval, undefined);
+  assert.equal(mockupStatus(restored).state, 'draft');
 });
 
 test('mockupBasis is stable across key and list order and sensitive to content', () => {
@@ -590,16 +616,25 @@ test('mockupBasis is stable across key and list order and sensitive to content',
   assert.equal(mockupBasis(base), mockupBasis(shuffled));
   assert.match(mockupBasis(base), /^[0-9a-z]+$/);
   // A fixed value pins the algorithm so the browser and Node keep agreeing.
-  assert.equal(
-    mockupBasis({ mockups: undefined, connections: [] }),
-    mockupBasis({ connections: [] }),
-  );
+  assert.equal(mockupBasis({ connections: [] }), PINNED_EMPTY_BASIS);
+  const swapped = JSON.parse(JSON.stringify(base)) as typeof base;
+  swapped.mockups!.screens[0].assetId = 'asset_3';
+  assert.notEqual(mockupBasis(base), mockupBasis(swapped));
+  const renamed = JSON.parse(JSON.stringify(base)) as typeof base;
+  renamed.mockups!.devices[0].name = 'Big tablet';
+  assert.notEqual(mockupBasis(base), mockupBasis(renamed));
   const moved = JSON.parse(JSON.stringify(base)) as typeof base;
   moved.mockups!.screens[0].hotspots[0].x = 0.1;
   assert.notEqual(mockupBasis(base), mockupBasis(moved));
   const rewired = JSON.parse(JSON.stringify(base)) as typeof base;
   rewired.connections[0].targetSceneId = 'y';
   assert.notEqual(mockupBasis(base), mockupBasis(rewired));
+  const automatic = JSON.parse(JSON.stringify(base)) as typeof base;
+  automatic.connections[0].trigger = 'system';
+  assert.notEqual(mockupBasis(base), mockupBasis(automatic));
+  const explicit = JSON.parse(JSON.stringify(base)) as typeof base;
+  explicit.connections[0].trigger = 'control';
+  assert.equal(mockupBasis(base), mockupBasis(explicit));
 });
 
 test('plan guidance switches on approved mockups only', () => {

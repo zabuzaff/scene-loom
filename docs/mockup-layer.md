@@ -120,6 +120,7 @@ It also returns `gaps`: for each device and each screen, the connections leaving
 - **Hotspot wires.**
   - Each hotspot shows as a thin outlined region on the screen and gets its own React Flow source handle at that region. Its wire runs from the hotspot to the target scene's node. The pill label is the hotspot label.
   - A connection with no hotspot on this device still draws, dashed and faint, from the node edge with an "Unwired" pill.
+  - A connection with `trigger: "system"` (added after the THR10II trial: 9 of its 48 connections are system moves such as "Lost connection" or "State verified") needs no hotspot. It draws dotted with its label in italics and does not count as a gap.
   - Self-loops follow the existing self-loop route.
   - The accent and fade behavior when a node is open matches the storyboard view.
 - **Follow a wire.** Clicking a hotspot focuses and selects the target node without opening it: click-through review. Clicking elsewhere on the node opens the scene dialog as usual.

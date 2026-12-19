@@ -1682,6 +1682,11 @@ export class Store extends EventEmitter {
           ],
         };
       }
+      // Like a development review, an approval does not survive a restore.
+      if (restored.mockups?.approval) {
+        const { approval: _approval, ...mockups } = restored.mockups;
+        restored.mockups = mockups;
+      }
       await this.validate(restored);
       if (p) await this.snapshot(p);
       else {

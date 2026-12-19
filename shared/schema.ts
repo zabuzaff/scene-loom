@@ -74,6 +74,9 @@ export const Connection = z.strictObject({
   sourceSceneId: Id,
   targetSceneId: Id,
   label: z.string().max(200).optional(),
+  // How the move happens: a control the user presses (default) or the system
+  // (a verification result, a timeout, a lost connection, an outside event).
+  trigger: z.enum(['control', 'system']).optional(),
 });
 const AssetKind = z.enum(['project-image', 'visualization', 'mockup']);
 export const Asset = z.strictObject({

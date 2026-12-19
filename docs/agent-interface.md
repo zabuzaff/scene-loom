@@ -268,6 +268,7 @@ Validation covers the whole resulting model:
 - A hotspot lies inside the image: `0 <= x, y < 1`, width and height above 0, `x + width <= 1`, `y + height <= 1` (`INVALID_HOTSPOT`).
 - A hotspot's connection exists and leaves the screen's scene. Deleting a scene that has screens, deleting a connection a hotspot uses, patching such a connection's source away, or deleting a device that has screens fails with `DANGLING_MOCKUP`; delete or re-set the dependent screens in the same batch.
 - Connections without a hotspot are not errors. The studio reports them as unwired paths, and scene and device pairs without a screen as missing screens.
+- A connection that happens without any control (a verification result, a timeout, a lost connection, an outside event) carries `trigger: "system"`; set it with `connection.patch`. A system move needs no hotspot, never counts as unwired, and draws dotted with its label in the Mockups view. `trigger: "control"` or no trigger means a control the user presses. The trigger is part of the approval basis.
 
 A batch can mix mockup operations with scene and connection operations, so an agent can add a missing connection and the hotspot that uses it atomically. Mockup operations add the screen's scene ID to `affectedIds`. A batch with only mockup operations is workflow-only: it advances `contentRevision` but not `rehearsalInputRevision`, and mockups are not part of the per-scene input hash. A named storyboard copy keeps the devices and screens and drops the approval.
 

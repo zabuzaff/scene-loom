@@ -1,5 +1,14 @@
 # Progress and continuation
 
+## Mockup layer trial and follow-ups — 2026-12-19
+
+- Trial on a copy of THR10II jam companion, served on a temporary data directory and port, not the owner's service: 2 devices, 40 existing phone and tablet screens imported with kind `mockup`, 64 hotspots, one connection the Jam screen proved missing (Edit tone), dry run then apply. The owner's real data is unchanged.
+- Trial finding: 9 of 48 connections have no control (State verified, Lost connection, Permission declined and similar), so every board would show permanent gaps. Added an optional `trigger: "control" | "system"` on connections. System moves need no hotspot, draw dotted with an italic label, are listed separately in the dialog, and are part of the approval basis. The mockup prompt tells agents to mark them.
+- With that, the trial reports 16 real gaps: Jam has no control for Backing track, Tone guide or Setlist; Tones has none for Connect to preview; Edit and Compare have no Save; Device has no Amp voicing entry.
+- Independent read-only review of 113e482 found nothing important. Applied: approved-mockup guidance now also overrides the independent-direction bullet; restore drops a mockup approval like a development review; the basis algorithm is pinned by a literal; image swap, device rename and restore are covered.
+- Impeccable polish on the live 20-scene board: landscape screens floated about 80px above their captions because frames centred in a portrait-height stage. Frames now hang from the top, so captions sit under the screen and rows align. Narrow width checked at 390 × 650.
+- Verification: typecheck, lint, format, 53 Node tests, build and 14 Chrome tests passed.
+
 ## Mockup layer — 2026-12-19
 
 - Owner agreed the design in chat and delegated planning and review to the orchestrating agent ([spec](mockup-layer.md)). A builder agent implemented it and the orchestrator reviewed the diff.
